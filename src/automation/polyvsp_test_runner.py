@@ -29,6 +29,7 @@ from src.openedu.questions.question import Question
 from src.openedu.questions.select import SelectQuestion
 from src.openedu.utils import extract_quest_id, parse_page_url
 from src.providers.polyvsp.models import Resolution
+from src.providers.polyvsp.normalization import plain_text
 from src.solvers.utils import extract_choice_from_id
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,16 @@ def _closed_reason(wrapper: Tag, inner: BeautifulSoup) -> str:
     return ''
 
 
+def _header_question_text(inner: BeautifulSoup) -> str:
+    header = inner.select_one('.problem-header')
+    if header is None:
+        return ''
+    text = plain_text(str(header))
+    if re.fullmatch(r'(?:вопрос|задание|задача|question|problem)(?:\s*(?:№|#)?\s*\d+)?[.:\s]*', text, flags=re.IGNORECASE):
+        return ''
+    return text
+
+
 def _validated_field(question: Question, composed: tuple[str, str | list[str]], block: ProblemBlockID) -> tuple[str, str | list[str]]:
     key, value = composed
     if extract_quest_id(question.id) != block.block_id or key.removesuffix('[]') != question.id:
@@ -157,17 +168,28 @@ class PolyVSPTestRunner:
                 result.status, result.reason = 'skipped', reason
                 return result
             if inner.select_one('.problem img, .wrapper-problem-response img') is not None:
-                raise UnsupportedProblemType('Image-dependent question requires visual review')
-            # A problem header is UI context (often "Question 1"). Preserve the
-            # existing question parser but avoid prepending that heading to all
-            # source questions, which would change numeric facts during matching.
+                result.reason = 'Задание содержит изображения и требует ручной проверки.'
+                return result
+            # Some OpenEdu courses place the complete question in the header.
+            # Use it only for one otherwise empty question; never prepend UI
+            # counters or copy one shared heading into several response fields.
             questions = self.app.parser.parse_problem(inner)
             if not questions:
                 raise ValueError('No supported questions found')
+            if len(questions) == 1 and not questions[0].text.strip():
+                header_text = _header_question_text(inner)
+                if header_text:
+                    questions[0] = questions[0].model_copy(update={'text': header_text})
             unresolved: list[str] = []
             for question in questions:
-                if not question.text.strip() or extract_quest_id(question.id) != block.block_id:
-                    raise ValueError('Missing question text or mismatched problem fields')
+                if not question.text.strip():
+                    result.reason = 'Не удалось извлечь текст вопроса из тела или содержательного заголовка задания.'
+                    result.answers = {}
+                    return result
+                if extract_quest_id(question.id) != block.block_id:
+                    result.reason = 'Поля ответа не принадлежат этому заданию.'
+                    result.answers = {}
+                    return result
                 resolution = self.resolver.resolve(question)
                 result.resolutions.append(resolution)
                 if self.on_result:

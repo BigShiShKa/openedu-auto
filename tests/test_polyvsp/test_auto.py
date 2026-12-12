@@ -265,6 +265,48 @@ def test_ui_question_header_does_not_change_question_matching():
 
 
 @responses.activate
+def test_question_text_can_live_entirely_in_the_problem_header():
+    content = '<h3 class="hd hd-3 problem-header">Q</h3>' + choice_html(text='').replace('<p></p>', '')
+    register_page(wrapper(content))
+    report = PolyVSPTestRunner(app_for_test(), PolyVSPSolver(data([('Q', 'A')]))).run(URL)
+    assert report.problems[0].status == 'preview'
+    assert report.problems[0].resolutions[0].question == 'Q'
+    assert report.problems[0].answers == {'input_abc_1_1': 'choice_1'}
+    assert posts() == []
+
+
+@responses.activate
+def test_header_only_question_can_submit_its_resolved_answer():
+    content = '<h3 class="problem-header">В каком году основан город Пример?</h3>'
+    content += choice_html(text='', options=('1901', '1900')).replace('<p></p>', '')
+    register_page(wrapper(content))
+    responses.post(problem_url(), json={'current_score': 1, 'total_possible': 1})
+    report = PolyVSPTestRunner(app_for_test(), PolyVSPSolver(data([('В каком году основан город Пример?', '1900')])), submit=True).run(URL)
+    assert report.problems[0].status == 'submitted'
+    assert parse_qs(posts()[0].request.body) == {'input_abc_1_1': ['choice_1']}
+
+
+@responses.activate
+def test_generic_header_is_not_a_substitute_for_missing_question_text():
+    content = '<h3 class="problem-header">Вопрос 1</h3>' + choice_html(text='').replace('<p></p>', '')
+    register_page(wrapper(content))
+    report = PolyVSPTestRunner(app_for_test(), PolyVSPSolver(data([('Вопрос 1', 'A')])), submit=True).run(URL)
+    assert report.problems[0].status == 'unresolved'
+    assert 'текст вопроса' in report.problems[0].reason.lower()
+    assert posts() == []
+
+
+@responses.activate
+def test_shared_header_does_not_assign_the_same_question_to_multiple_empty_fields():
+    content = '<h3 class="problem-header">Q</h3>' + choice_html(text='').replace('<p></p>', '')
+    content += choice_html(text='', number=2).replace('<p></p>', '')
+    register_page(wrapper(content))
+    report = PolyVSPTestRunner(app_for_test(), PolyVSPSolver(data([('Q', 'A')])), submit=True).run(URL)
+    assert report.problems[0].status == 'unresolved'
+    assert posts() == []
+
+
+@responses.activate
 @pytest.mark.parametrize('score,total', [(2, 1), (float('inf'), 1), (True, True)])
 def test_invalid_server_score_never_marks_a_problem_solved(score, total):
     register_page(wrapper(choice_html()))
