@@ -1,0 +1,4 @@
+-r requirements.txt
+pywebview>=6,<7
+pywin32>=308
+pyinstaller>=6.15,<7

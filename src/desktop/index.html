@@ -1,0 +1,1033 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
+  /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>OpenEdu Auto</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #1a1b1e;
+      color: #f1f1f3;
+      font:
+        14px/1.5 'Segoe UI',
+        sans-serif;
+      color-scheme: dark;
+      display: flex;
+      --line: #343539;
+      --muted: #a3a5ab;
+      --mint: #84d6b2;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button,
+    select,
+    input[type='url'],
+    input[type='search'] {
+      border: 1px solid #404147;
+      background: #26272b;
+      border-radius: 10px;
+      padding: 9px 14px;
+    }
+    button:hover,
+    select:hover {
+      background: #36373c;
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    input[type='checkbox'],
+    input[type='radio'] {
+      width: 17px;
+      height: 17px;
+      accent-color: #a1e2c7;
+      cursor: pointer;
+      margin: 0;
+    }
+    input:focus {
+      outline: 1px solid var(--mint);
+    }
+    input[type='url'],
+    input[type='search'] {
+      width: 100%;
+      min-width: 0;
+      background: #18191c;
+    }
+    aside {
+      width: 218px;
+      background: #141518;
+      padding: 26px 15px 20px;
+      position: sticky;
+      top: 0;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .brand,
+    .row,
+    aside button,
+    label,
+    .bar,
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand {
+      font-weight: 600;
+      letter-spacing: -0.4px;
+      font-size: 17px;
+      margin: 0 9px 35px;
+    }
+    .brand svg {
+      color: #141518;
+      background: var(--mint);
+      border-radius: 9px;
+      padding: 5px;
+      width: 32px;
+      height: 32px;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+    aside button,
+    .quiet {
+      border: 0;
+      background: transparent;
+      color: #c1c2c7;
+      text-align: left;
+      padding: 10px 12px;
+    }
+    aside button.active {
+      background: #2a2b30;
+      color: white;
+    }
+    aside button {
+      margin: 2px 0;
+    }
+    .spacer {
+      flex: 1;
+    }
+    .cap {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 1.1px;
+      color: #8f919a;
+      text-transform: uppercase;
+      margin: 22px 12px 9px;
+    }
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+    header {
+      padding: 18px 4%;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    article {
+      max-width: 980px;
+      padding: 35px 5% 50px;
+      margin: auto;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 29px;
+      font-weight: 600;
+      letter-spacing: -0.8px;
+    }
+    h2 {
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.35px;
+    }
+    p,
+    small,
+    .muted {
+      color: var(--muted);
+    }
+    small {
+      font-size: 13px;
+    }
+    .green {
+      color: var(--mint);
+    }
+    .primary {
+      background: #f2f2f3;
+      color: #17181b;
+      font-weight: 600;
+      border-color: transparent;
+      white-space: nowrap;
+    }
+    .primary:hover {
+      background: #d9dadc;
+    }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      overflow: hidden;
+      background: #1e1f23;
+    }
+    .row {
+      justify-content: space-between;
+    }
+    .panel label,
+    .item {
+      padding: 16px 18px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--line);
+    }
+    .panel label:last-child,
+    .item:last-child {
+      border: 0;
+    }
+    .panel label:hover {
+      background: #292b30;
+    }
+    .panel label:has(input:checked) {
+      background: #222d2b;
+    }
+    .panel label:has(input:disabled) {
+      color: var(--muted);
+      cursor: default;
+    }
+    .panel label span:first-of-type {
+      flex: 1;
+    }
+    .badge {
+      border: 1px solid #43444a;
+      padding: 3px 9px;
+      border-radius: 20px;
+      font-size: 12px;
+      color: #c2c3ca;
+    }
+    .bar {
+      position: sticky;
+      bottom: 14px;
+      margin-top: 18px;
+      background: #28292d;
+      border: 1px solid #414248;
+      padding: 13px 16px;
+      border-radius: 15px;
+      box-shadow: 0 10px 32px #0004;
+    }
+    .gap {
+      margin: 22px 0;
+    }
+    .sep {
+      margin-top: 32px;
+    }
+    .tag {
+      font-size: 12px;
+      color: #e3c88a;
+    }
+    .wide {
+      width: 100%;
+    }
+    dialog {
+      border: 1px solid #434448;
+      background: #202125;
+      border-radius: 19px;
+      width: min(510px, 94%);
+      padding: 24px;
+      color: inherit;
+      box-shadow: 0 32px 80px #0006;
+    }
+    dialog::backdrop {
+      background: #0009;
+      backdrop-filter: blur(3px);
+    }
+    dialog label {
+      margin: 16px 0;
+    }
+    dialog select {
+      margin-top: 7px;
+    }
+    dialog input[type='radio'] {
+      flex-shrink: 0;
+    }
+    dialog small {
+      display: block;
+    }
+    progress {
+      width: 100%;
+      accent-color: var(--mint);
+      height: 10px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    details p {
+      margin: 12px 0 0;
+    }
+    .icon {
+      display: inline-flex;
+    }
+    .switch {
+      appearance: none;
+      min-width: 35px;
+      height: 21px !important;
+      border-radius: 20px;
+      background: #54555c;
+      padding: 3px;
+    }
+    .switch:checked {
+      background: var(--mint);
+    }
+    .switch:before {
+      content: '';
+      display: block;
+      width: 15px;
+      height: 15px;
+      background: white;
+      border-radius: 50%;
+    }
+    .switch:checked:before {
+      transform: translateX(14px);
+      background: #152a23;
+    }
+    @media (max-width: 820px) {
+      aside {
+        width: 65px;
+        padding: 20px 10px;
+      }
+      aside span,
+      aside .cap {
+        display: none;
+      }
+      .brand {
+        margin: 0 6px 26px;
+      }
+      .bar {
+        flex-wrap: wrap;
+      }
+      article {
+        padding: 24px 4%;
+      }
+      .panel label {
+        padding: 12px;
+      }
+      .row {
+        flex-wrap: wrap;
+      }
+      .row input[type='url'] {
+        flex: 1;
+      }
+      .panel label small {
+        font-size: 11px;
+      }
+    }
+    @media (max-width: 550px) {
+      body {
+        display: block;
+      }
+      aside {
+        position: static;
+        width: auto;
+        flex-direction: row;
+        height: auto;
+        padding: 5px;
+        justify-content: space-evenly;
+      }
+      .brand,
+      aside .spacer,
+      aside hr {
+        display: none;
+      }
+      .bar {
+        bottom: 4px;
+      }
+      h1 {
+        font-size: 24px;
+      }
+      .bar button {
+        width: 100%;
+      }
+      header {
+        padding: 12px 4%;
+      }
+    }
+
+    .courses {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(305px, 100%), 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .course {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      text-align: left;
+      background: #202125;
+      border-radius: 16px;
+      border: 1px solid #38393f;
+      padding: 22px;
+      gap: 14px;
+      min-height: 208px;
+    }
+    .course:hover {
+      background: #26282c;
+      border-color: #74777e;
+    }
+    .course strong {
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+      flex: 1;
+    }
+    .sign {
+      display: grid;
+      place-items: center;
+      width: 39px;
+      height: 39px;
+      border-radius: 11px;
+      background: color-mix(in srgb, var(--c) 13%, transparent);
+      color: var(--c);
+      font-weight: 600;
+      font-size: 16px;
+    }
+    .track {
+      height: 5px;
+      border-radius: 8px;
+      background: #393a3f;
+      overflow: hidden;
+    }
+    .track div {
+      height: 100%;
+      background: var(--c);
+    }
+    #title {
+      width: 100%;
+      border: 1px solid #404147;
+      border-radius: 10px;
+      padding: 10px;
+      background: #18191c;
+    }
+
+    #account {
+      margin-top: 10px;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+      padding: 16px 5px 5px;
+      gap: 10px;
+    }
+    #account span {
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    #account small {
+      display: block;
+      color: var(--mint);
+      font-size: 12px;
+    }
+    #account b,
+    .avatar {
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      min-width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #293c35;
+      color: var(--mint);
+    }
+    .authinput {
+      width: 100%;
+      padding: 12px;
+      background: #18191c;
+      border: 1px solid #404147;
+      border-radius: 10px;
+      color: #c5c6cb;
+      font: inherit;
+    }
+    .authnote {
+      background: #332f25;
+      color: #e3c88a;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin: 12px 0;
+    }
+    #signin {
+      max-width: 420px;
+      margin: 6vh auto;
+      padding: 26px;
+    }
+    #signin label {
+      padding: 0;
+      border: 0;
+      background: none;
+      margin: 14px 0 7px;
+      cursor: default;
+    }
+    @media (max-width: 550px) {
+      #account {
+        margin: 0;
+        padding: 4px;
+        border: 0;
+      }
+    }
+
+    #view {
+      overflow-wrap: anywhere;
+    }
+    dialog {
+      max-height: 90vh;
+    }
+    input,
+    select {
+      min-width: 0;
+    }
+    button:disabled {
+      cursor: default;
+    }
+    #notice {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #493629;
+      border: 1px solid #826340;
+      z-index: 10;
+      padding: 14px 18px;
+      border-radius: 12px;
+      max-width: 640px;
+    }
+    details {
+      padding: 10px 0;
+    }
+    summary {
+      font-weight: 500;
+    }
+    small {
+      display: block;
+    }
+    .row label {
+      min-width: 0;
+    }
+    #signin label {
+      display: block;
+    }
+    .item {
+      cursor: default;
+    }
+    .panel details {
+      padding: 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    #review {
+      max-height: 42vh;
+      overflow: auto;
+    }
+    .danger {
+      color: #ffb598;
+    }
+    .panel p {
+      white-space: pre-line;
+    }
+    .answer {
+      margin: 8px 0 16px;
+    }
+  </style>
+  <aside id="nav"></aside>
+  <main>
+    <header><span id="crumb"></span><span class="spacer"></span><span id="who" class="green"></span></header>
+    <article id="view"></article>
+  </main>
+  <div id="notice" role="status" hidden onclick="this.hidden=true"></div>
+  <dialog id="modal"></dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      v = $('view'),
+      m = $('modal');
+    const paths = [
+      'M3 5h7l2 3h9v12H3z M3 10h18',
+      'M3 12a9 9 0 1 0 3-6L3 9m0-5v5h5m4-2v5l3 2',
+      'M4 20v-6m7 6V5m7 15V9',
+      'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+      'M3 12h18M12 3v18',
+      'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',
+      'M2 9l10-5 10 5-10 5zM6 12v5q6 5 12 0v-5',
+    ];
+    function icon(i) {
+      return (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+        paths[i] +
+        '"/></svg>'
+      );
+    }
+    const names = ['Курсы', 'История', 'Статистика', 'Справочник', 'Самопроверка', 'Настройки'];
+    const btn = (i) =>
+      '<button title="' +
+      names[i] +
+      '" onclick="go(' +
+      i +
+      ')">' +
+      icon(i) +
+      '<span>' +
+      names[i] +
+      '</span></button>';
+    $('nav').innerHTML =
+      '<div class="brand">' +
+      icon(6) +
+      '<span>OpenEdu Auto</span></div>' +
+      [0, 1, 2].map(btn).join('') +
+      '<div class="cap">POLYVSP</div>' +
+      btn(3) +
+      btn(4) +
+      '<div class="spacer"></div>' +
+      btn(5) +
+      '<button id="account" onclick="accountPanel()" title="Аккаунт OpenEdu"></button>';
+    const esc = (t) =>
+      String(t ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+    const modes = {
+      preview: 'Просмотр без отправки',
+      all: 'Подтверждать все ответы теста',
+      codex: 'Подтверждать ответы Codex',
+      auto: 'Автоотправка',
+    };
+    let state = {},
+      user = '',
+      current = null,
+      chosen = new Set(),
+      busy = false,
+      api,
+      tick,
+      timeout,
+      filter = 0,
+      catalog = [],
+      lastBase = '',
+      reviewing = false;
+    function note(t) {
+      clearTimeout(timeout);
+      $('notice').textContent = t;
+      $('notice').hidden = false;
+      timeout = setTimeout(() => ($('notice').hidden = true), 8500);
+    }
+    function nav() {
+      $('who').textContent = user ? '● ' + user : '';
+      $('account').innerHTML =
+        '<b>О</b><span>Аккаунт<small>' + (user ? 'В сети' : 'Войти') + '</small></span>';
+      document.querySelectorAll('aside button').forEach((b) => (b.disabled = busy || !user));
+    }
+    function modal(title, body) {
+      m.innerHTML =
+        '<div class="row"><h2>' +
+        esc(title) +
+        '</h2><button class="quiet" onclick="m.close()" aria-label="Закрыть">✕</button></div>' +
+        body;
+      m.showModal();
+    }
+    function accountPanel() {
+      modal(
+        'Аккаунт OpenEdu',
+        '<p class="gap">' +
+          esc(user) +
+          '</p><p>Выход удалит сеанс приложения. Вход в консольную версию сохранится.</p><button class="gap wide" onclick="logout()">Выйти или сменить аккаунт</button>',
+      );
+    }
+    async function logout() {
+      m.close();
+      await call('logout');
+      signIn();
+    }
+    async function call(action, params = {}) {
+      if (busy) return;
+      busy = true;
+      nav();
+      $('notice').hidden = true;
+      try {
+        let r = await api.call(action, params);
+        if (r.state) {
+          state = r.state;
+          user = r.user;
+          current = state.courses?.find((c) => c.id === current?.id);
+        }
+        if (!user) signIn();
+        if (r.error) {
+          if (m.open && $('hint')) $('hint').textContent = r.error;
+          else note(r.error);
+          return;
+        }
+        return r;
+      } catch (e) {
+        note('Приложение не ответило. Проверьте состояние задачи.');
+      } finally {
+        busy = false;
+        nav();
+      }
+    }
+    function signIn() {
+      current = null;
+      lastBase = '';
+      catalog = [];
+      chosen.clear();
+      m.close();
+      $('crumb').textContent = 'Вход';
+      v.innerHTML = `
+<form id="signin" class="panel"><h1>Вход в OpenEdu</h1><p>Используйте аккаунт, на котором проходите курс.</p>
+<label for="provider">Способ входа</label><select class="wide" id="provider"><option>OpenEdu</option><option>УрФУ</option></select>
+<label for="login">Логин или почта</label><input id="login" required class="authinput" autocomplete="off">
+<label for="pass">Пароль</label><input id="pass" required class="authinput" type="password" autocomplete="off">
+<button class="primary wide gap" id="enter">Войти</button><small>Windows защищает сохранённую сессию. Пароль не сохраняется.</small></form>`;
+      $('signin').onsubmit = async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        $('enter').disabled = true;
+        $('enter').textContent = 'Входим…';
+        let p = { provider: $('provider').value, name: $('login').value, password: $('pass').value };
+        $('pass').value = '';
+        if (await call('login', p)) go(0);
+        else if ($('enter')) {
+          $('enter').disabled = false;
+          $('enter').textContent = 'Войти';
+        }
+      };
+    }
+    function go(i) {
+      if (busy) return;
+      if (!user) return signIn();
+      m.close();
+      $('crumb').textContent = names[i];
+      document.querySelectorAll('aside button').forEach((b, j) => b.classList.toggle('active', i === j));
+      v.innerHTML = '<h1>' + names[i] + '</h1>';
+      if (i === 0) {
+        current = null;
+        chosen.clear();
+        v.innerHTML = `<div class="row"><h1>Курсы</h1><button class="primary" onclick="add(false)">＋ Добавить курс</button></div><p>Откройте курс и выберите один или несколько тестов.</p><div class="gap"><input type="search" placeholder="Поиск по названию или вузу" oninput="cards(this.value)"></div><div class="courses" id="cards"></div>`;
+        cards('');
+      }
+      if (i === 1) v.innerHTML += '<div class="gap">' + reports(state.history) + '</div>';
+      if (i === 2) {
+        let h = state.history,
+          p = h.flatMap((x) => x.problems),
+          sent = p.filter((x) => ['submitted', 'incorrect'].includes(x.status)),
+          ok = sent.filter((x) => x.status === 'submitted').length;
+        v.innerHTML +=
+          '<p>По истории этого профиля в приложении</p><div class="panel gap">' +
+          [
+            'Запусков тестов · ' + h.length,
+            'Полный балл · ' + ok + ' из ' + sent.length + ' проверенных отправок',
+            'Неполный балл · ' + (sent.length - ok),
+            'Исход отправки неизвестен · ' + p.filter((x) => x.status === 'error').length,
+            'Вызовов Codex · ' + h.reduce((a, x) => a + x.calls, 0),
+          ]
+            .map((t) => '<div class="item">' + t + '</div>')
+            .join('') +
+          '</div>';
+      }
+      if (i === 3 || i === 4) reference(i === 4);
+      if (i === 5)
+        v.innerHTML +=
+          '<div class="panel gap">' +
+          toggle() +
+          '<div class="item">Тема · Тёмная</div><div class="item">Сеанс · защита Windows DPAPI</div></div><p>Для каждого курса можно указать свою базу POLYVSP при настройке задачи.</p><button class="gap" onclick="accountPanel()">Управление аккаунтом</button>';
+    }
+    function cards(q) {
+      $('cards').innerHTML =
+        state.courses
+          .map((c, i) => {
+            if (!(c.name + ' ' + c.org).toLowerCase().includes(q.trim().toLowerCase())) return '';
+            let done = c.tests.filter((t) => t.done).length;
+            return `<button class="course" style="--c:${['#84d6b2', '#bea3f6', '#8cbbff', '#e7ba77'][i % 4]}" onclick="openCourse(${i})"><div class="row"><span class="sign">${esc(c.name[0])}</span><small>${esc(c.org)}</small><span class="spacer"></span>↗</div><strong>${esc(c.name)}</strong><small>${esc(c.id.split('+')[2])}</small><div class="row"><small>Подтверждён полный балл</small><span>${done} из ${c.tests.length}</span></div><div class="track"><div style="width:${(100 * done) / (c.tests.length || 1)}%"></div></div></button>`;
+          })
+          .join('') || '<p>Курсы не найдены. Добавьте курс по ссылке из раздела обучения OpenEdu.</p>';
+    }
+    function add(manual) {
+      modal(
+        manual ? 'Добавить тест' : 'Добавить курс',
+        `<p>${manual ? 'Скопируйте полную ссылку на тест из открытого курса.' : 'Перейдите в обучение на OpenEdu и скопируйте адрес со строкой course-v1.'}</p><input class="gap" id="url" type="url" placeholder="https://apps.openedu.ru/learning/course/…"><button class="wide primary" onclick="scan(${manual},$('url').value)">${manual ? 'Добавить тест' : 'Найти тесты'}</button>`,
+      );
+      $('url').focus();
+    }
+    async function scan(manual, url) {
+      if (busy) return;
+      m.close();
+      let id = current?.id;
+      v.innerHTML =
+        '<h2>Проверяем курс</h2><p class="gap" id="step">Подключение к OpenEdu…</p><progress></progress><button class="gap" onclick="api.control(\'stop\')">Остановить</button>';
+      tick = setInterval(async () => {
+        let p = await api.poll();
+        if ($('step') && p.step) $('step').textContent = p.step;
+      }, 500);
+      let r = await call(manual ? 'manual' : 'scan', { id, url });
+      clearInterval(tick);
+      if (!user) return;
+      let idx = state.courses.findIndex((c) => c.id === (r?.value || id));
+      if (idx < 0) go(0);
+      else openCourse(idx);
+    }
+    function openCourse(i) {
+      if (i !== undefined) {
+        current = state.courses[i];
+        chosen.clear();
+        filter = 0;
+      }
+      $('crumb').textContent = 'Курсы　/　' + current.name;
+      v.innerHTML = `<div class="row"><button class="quiet" onclick="go(0)">← Все курсы</button><button class="quiet" onclick="removeCourse()">Убрать из списка</button></div>
+<h1 class="gap">${esc(current.name)}</h1><div class="row"><small>Тестов · ${current.tests.length}　Недоступных разделов · ${current.skipped}</small><div><button onclick="scan(false,'https://apps.openedu.ru/learning/course/course-v1:${current.id}')">Обновить</button> <button onclick="add(true)">＋ Добавить тест</button></div></div>
+<div class="row gap"><label><input id="all" type="checkbox" onchange="bulk(this.checked)">Выбрать доступные</label><select id="flt" onchange="filter=+this.value;renderTests()"><option value="0">Все тесты</option><option value="1">Без полного балла</option><option value="2">Выбранные</option></select></div>
+<div id="list" class="panel"></div><div class="bar"><strong id="sel"></strong><span class="spacer"></span><button class="quiet" onclick="chosen.clear();renderTests()">Снять выбор</button><button id="next" class="primary" onclick="setup()">Настроить задачу　→</button></div>`;
+      $('flt').value = filter;
+      renderTests();
+    }
+    function removeCourse() {
+      modal(
+        'Убрать курс из списка?',
+        '<p class="gap">Доступ в OpenEdu и история сохранятся.</p><button onclick="removeNow()">Убрать курс</button>',
+      );
+    }
+    async function removeNow() {
+      m.close();
+      if (await call('remove', { id: current.id })) go(0);
+    }
+    function bulk(on) {
+      chosen.clear();
+      if (on)
+        current.tests.forEach((t, i) => {
+          if (!t.done) chosen.add(i);
+        });
+      renderTests();
+    }
+    function renderTests() {
+      let ts = current.tests;
+      $('list').innerHTML =
+        ts
+          .map((t, i) =>
+            (filter === 1 && t.done) || (filter === 2 && !chosen.has(i))
+              ? ''
+              : `<label><input type="checkbox" ${chosen.has(i) ? 'checked' : ''} onchange="this.checked?chosen.add(${i}):chosen.delete(${i});renderTests()"><span>${esc(t.title)}<small>${esc(t.chapter)}</small></span><small class="${t.done ? 'green' : ''}">${t.done ? '✓ Полный балл' : t.manual ? 'Вручную' : t.visited ? 'Просмотрено' : 'Без проверки'}</small></label>`,
+          )
+          .join('') || '<p class="item">Нет тестов в этом списке</p>';
+      $('sel').textContent = 'Выбрано тестов · ' + chosen.size;
+      $('next').disabled = !chosen.size;
+      $('all').checked = chosen.size > 0 && ts.every((t, i) => t.done || chosen.has(i));
+      $('all').indeterminate = chosen.size > 0 && !$('all').checked;
+    }
+    function toggle() {
+      return `<label class="row"><span>Использовать Codex<small>Только спорные вопросы. Расходует лимиты Codex.</small></span><input id="codex" type="checkbox" class="switch" ${state.codex ? 'checked' : ''} onchange="pref(this)"></label>`;
+    }
+    async function pref(el) {
+      el.disabled = true;
+      const on = el.checked;
+      if (!(await call('pref', { codex: on }))) el.checked = !on;
+      el.disabled = false;
+      if ($('llm')) {
+        $('llm').hidden = !el.checked;
+        if (!el.checked && $('mixed').checked) $('preview').checked = true;
+        modeLabel();
+      }
+    }
+    function baseInput(base) {
+      return `<div class="gap"><div class="row"><small>Дисциплина POLYVSP</small><button class="quiet green" onclick="loadCatalog()">Каталог</button></div><select class="wide" hidden id="catalog" onchange="if(this.value)$('base').value=this.value"></select><input id="base" type="url" value="${esc(base)}" placeholder="https://polyvsp.ru/…"><small id="hint"></small></div>`;
+    }
+    async function loadCatalog() {
+      if (busy) return;
+      $('hint').textContent = 'Загрузка…';
+      if (!catalog.length) catalog = (await call('catalog'))?.value || [];
+      if (!$('catalog')) return;
+      $('hint').textContent = catalog.length ? '' : 'Каталог недоступен. Вставьте URL вручную.';
+      $('catalog').hidden = !catalog.length;
+      $('catalog').innerHTML =
+        '<option value="">Выберите дисциплину</option>' +
+        catalog.map((d) => '<option value="' + esc(d.url) + '">' + esc(d.title) + '</option>').join('');
+    }
+    function setup() {
+      modal(
+        'Настройка задачи',
+        `<p class="green">${esc(user)}</p><details><summary>Выбрано тестов · ${chosen.size}</summary>${[...chosen].map((i) => '<small>' + esc(current.tests[i].title) + '</small>').join('')}</details>
+${baseInput(current.base)}${toggle()}<strong>Отправка ответов</strong>
+<label><input name="mode" id="preview" type="radio" value="preview" checked>Просмотр без отправки</label>
+<label><input name="mode" type="radio" value="all">Подтверждать все ответы теста</label>
+<div id="llm" ${state.codex ? '' : 'hidden'}><label><input id="mixed" name="mode" type="radio" value="codex"><span>Подтверждать только ответы Codex<small>Готовые задания POLYVSP отправляются сразу</small></span></label></div>
+<label><input name="mode" type="radio" value="auto">Автоотправка без подтверждений</label>
+<p id="warn" class="danger"></p><button class="primary wide" id="start" onclick="startRun()">Запустить просмотр</button>`,
+      );
+      m.querySelectorAll('[name=mode]').forEach((x) => (x.onchange = modeLabel));
+    }
+    function modeLabel() {
+      let mode = m.querySelector(':checked[name=mode]').value;
+      $('start').textContent =
+        mode === 'preview'
+          ? 'Запустить просмотр'
+          : mode === 'all'
+            ? 'Подготовить ответы'
+            : 'Подтвердить и начать отправку';
+      $('warn').textContent = ['codex', 'auto'].includes(mode) ? 'Отправка расходует попытки OpenEdu.' : '';
+    }
+    const labels = {
+      submitted: 'Полный балл',
+      skipped: 'Пропущено',
+      incorrect: 'Неполный балл',
+      unresolved: 'Требует проверки',
+      error: 'Ошибка',
+      preview: 'Без отправки',
+      complete: 'Обработка завершена',
+      blocked: 'Нет доступа',
+      stopped: 'Остановлено',
+      interrupted: 'Прервано',
+    };
+    function problems(ps) {
+      return ps
+        .map(
+          (p, i) =>
+            `<details><summary>${i + 1}. ${esc(p.questions[0]?.text || labels[p.status])} · ${labels[p.status]}${p.total ? ' ' + p.score + '/' + p.total : ''}</summary>${p.questions.map((q) => `<div class="answer"><p>${esc(q.text)}</p><strong>${esc(q.answer.join(' · ') || '—')}</strong><small>${esc(q.source)} · ${esc(q.reason)}</small></div>`).join('')}<small>${esc(p.reason)}</small></details>`,
+        )
+        .join('');
+    }
+    function reports(rows) {
+      return (
+        rows
+          .map(
+            (r) =>
+              `<details class="panel gap"><summary>${esc(r.title)} · ${labels[r.status]}<small>${esc(r.course)} · ${r.date} · ${modes[r.mode]}</small><small>${Object.keys(
+                labels,
+              )
+                .map((k) => {
+                  let n = r.problems.filter((p) => p.status === k).length;
+                  return n ? labels[k] + ' ' + n : '';
+                })
+                .filter(Boolean)
+                .join(
+                  ' · ',
+                )} · Вызовов Codex ${r.calls}</small></summary><p>${esc(r.reason)}</p>${problems(r.problems)}</details>`,
+          )
+          .join('') || '<p>Запусков пока нет</p>'
+      );
+    }
+    async function startRun() {
+      if (busy) return;
+      let base = $('base').value.trim();
+      if (!base) {
+        $('hint').textContent = 'Выберите дисциплину или укажите URL.';
+        return;
+      }
+      let p = {
+        base,
+        id: current.id,
+        urls: [...chosen].map((i) => current.tests[i].url),
+        codex: $('codex').checked,
+        mode: m.querySelector(':checked[name=mode]').value,
+      };
+      m.close();
+      v.innerHTML = `<h1>${esc(current.name)}</h1><p>${modes[p.mode]}</p><div class="panel item gap"><div class="row"><strong id="step">Загрузка базы…</strong><small id="index"></small></div><progress id="progress"></progress><p id="stage"></p></div><div class="row"><button id="pause" onclick="api.control(this.dataset.cmd||'pause')">Пауза</button><button onclick="api.control('stop')">Остановить</button></div><div id="results"></div>`;
+      let n = 0,
+        waiting = false;
+      reviewing = false;
+      tick = setInterval(async () => {
+        if (waiting) return;
+        waiting = true;
+        let x = await api.poll();
+        waiting = false;
+        if (!$('progress') || !x.step) return;
+        $('step').textContent = x.cancelled ? 'Останавливаем…' : x.paused ? 'Пауза' : x.step;
+        $('stage').textContent = x.title || '';
+        $('pause').textContent = x.paused ? 'Продолжить' : 'Пауза';
+        $('pause').dataset.cmd = x.paused ? 'resume' : 'pause';
+        if (x.count) {
+          $('index').textContent = x.index + ' из ' + x.count;
+          $('progress').value = x.results.length / x.count;
+        }
+        if (x.results?.length > n) {
+          n = x.results.length;
+          $('results').innerHTML = reports(x.results);
+        }
+        if (!x.review) reviewing = false;
+        if (x.review && reviewing !== x.ticket) {
+          reviewing = x.ticket;
+          modal(
+            'Подтвердить отправку?',
+            `<p>${esc(x.title)} · Заданий ${x.review.length}</p><div id="review">${problems(x.review)}</div><div class="row gap"><button onclick="decide('no')">Пропустить</button><button class="primary" onclick="decide('yes')">Отправить ответы</button></div>`,
+          );
+          m.querySelectorAll('details').forEach((d) => (d.open = true));
+          m.onclose = () => {
+            if (reviewing) api.control('no', x.ticket);
+            m.onclose = null;
+          };
+        }
+      }, 400);
+      let r = await call('run', p);
+      clearInterval(tick);
+      m.close();
+      if (!user) return;
+      v.innerHTML =
+        '<h1>Результаты</h1><button class="gap" onclick="openCourse()">← К тестам</button>' +
+        (r ? reports(r.value) : '<p>Операция прервана. Проверьте историю и текущие баллы OpenEdu.</p>');
+    }
+    function decide(cmd) {
+      m.onclose = null;
+      api.control(cmd, reviewing);
+      m.close();
+    }
+    function reference(check) {
+      v.innerHTML +=
+        baseInput(lastBase || state.courses.find((c) => c.base)?.base || '') +
+        `<button onclick="lookup(false,true)">Обновить базу</button><div class="gap"><input type="search" id="query" placeholder="Текст вопроса"></div>${check ? '<input type="search" id="answer" placeholder="Ваш ответ, несколько через |"><br><br>' : ''}<button class="primary" onclick="lookup(${check},false)">${check ? 'Проверить' : 'Найти ответ'}</button><div id="output" class="gap"></div>`;
+    }
+    async function lookup(check, refresh) {
+      if (busy) return;
+      let base = $('base').value.trim(),
+        text = $('query').value.trim();
+      if (!base || (!refresh && !text)) return note('Укажите базу и заполните вопрос.');
+      lastBase = base;
+      $('output').textContent = 'Поиск…';
+      let r = await call(refresh ? 'refresh' : 'lookup', { base, text });
+      if (!$('output')) return;
+      if (!r) {
+        $('output').textContent = '';
+        return;
+      }
+      let x = r.value;
+      if (refresh) {
+        $('output').textContent = x.title + ' · Записей ' + x.count + (x.stale ? ' · Устаревший кэш' : '');
+        return;
+      }
+      const norm = (a) =>
+        a
+          .map((t) => t.trim().toLowerCase().replaceAll('ё', 'е'))
+          .sort()
+          .join('|');
+      $('output').innerHTML =
+        x
+          .map(
+            (q) =>
+              `<div class="panel item gap"><p>${esc(q.text)}</p><strong>${esc(q.answers.join(' · '))}</strong><small>Сходство текста ${Math.round(q.similarity)}% ${q.conflict ? '· Противоречие' : ''}</small>${check ? (norm(q.answers) === norm($('answer').value.split('|')) ? 'Совпадает с записью' : 'Отличается от записи') : ''}</div>`,
+          )
+          .join('') || 'Совпадений нет';
+    }
+    window.addEventListener('pywebviewready', async () => {
+      api = window.pywebview.api;
+      v.innerHTML = '<h2>Проверяем вход в OpenEdu…</h2>';
+      await call('boot');
+      if (user) go(0);
+      document.body.dataset.ready = 'yes';
+    });
+  </script>
+</html>

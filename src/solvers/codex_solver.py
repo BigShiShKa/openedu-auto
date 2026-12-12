@@ -55,7 +55,7 @@ def _windows_codex() -> str | None:
                'Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation')
     try:
         result = subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-Command', command],
-                                capture_output=True, encoding='utf-8-sig', timeout=15, check=False)
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), capture_output=True, encoding='utf-8-sig', timeout=15, check=False)
         root = Path(result.stdout.strip())
         executable = root / 'app/resources/codex.exe'
         if result.returncode == 0 and root.is_absolute() and executable.is_file():
@@ -150,7 +150,7 @@ class CodexSolver(LLMSolver):
                 self.request_count += 1
                 result = subprocess.run(args, check=False, input=instructions + json.dumps(payload, ensure_ascii=False),
                                         text=True, encoding='utf-8', capture_output=True, timeout=self.timeout,
-                                        cwd=directory, env=environment, shell=False)
+                                        cwd=directory, env=environment, shell=False, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 if result.returncode != 0 or not output.is_file() or output.stat().st_size > 128 * 1024:
                     raise NoSolutionFoundError('Codex CLI failed; check codex login status and available limits')
                 parsed = Batch.model_validate_json(output.read_text(encoding='utf-8-sig'))

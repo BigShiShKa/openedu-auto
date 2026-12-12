@@ -15,8 +15,8 @@ class OpenEdu:
     _api: OpenEduAPI
     storage: LocalApiStorage
 
-    def __init__(self, describer: ImageDescriber):
-        self.storage = LocalApiStorage()
+    def __init__(self, describer: ImageDescriber, *, storage: LocalApiStorage | None = None):
+        self.storage = storage if storage is not None else LocalApiStorage()
         self._api = OpenEduAPI(self.storage)
         self.parser = OpenEduParser(describer)
 

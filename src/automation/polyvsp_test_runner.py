@@ -40,6 +40,10 @@ logger = logging.getLogger(__name__)
 AnswerPayload = dict[str, str | list[str]]
 
 
+class RunCancelled(Exception):
+    """Stop between requests and preserve the current report."""
+
+
 class Resolver(Protocol):
     def resolve(self, question: Question) -> Resolution: ...
 
@@ -156,7 +160,13 @@ def _validated_field(question: Question, composed: tuple[str, str | list[str]], 
 
 class PolyVSPTestRunner:
     def __init__(self, app: OpenEdu, resolver: Resolver, *, submit: bool = False,
-                 on_result: Callable[[Resolution], None] | None = None):
+                 on_result: Callable[[Resolution], None] | None = None,
+                 review: str = 'auto', confirm: Callable[[list[ProblemRunResult]], bool] | None = None,
+                 checkpoint: Callable[[str], None] | None = None):
+        if review not in {'preview', 'all', 'codex', 'auto'}:
+            raise ValueError('Unknown review mode')
+        self.review, self.confirm, self.checkpoint = review, confirm, checkpoint
+        submit = submit and review != 'preview'
         self.app, self.resolver, self.submit, self.on_result = app, resolver, submit, on_result
         self._image_store: OpenEduImageStore | None = None
 
@@ -261,6 +271,8 @@ class PolyVSPTestRunner:
         slots = [(p, i) for p in remaining for i, r in enumerate(p.resolutions) if r.status != 'resolved']
         if not slots:
             return
+        if self.checkpoint:
+            self.checkpoint("Codex · проверка кэша и спорных вопросов")
         updates = solver.resolve_remaining([(p.questions[i], p.resolutions[i]) for p, i in slots])
         for (problem, index), result in zip(slots, updates, strict=True):
             problem.resolutions[index] = result
@@ -273,6 +285,8 @@ class PolyVSPTestRunner:
             except (UnsupportedProblemType, ValueError, TypeError, KeyError, AttributeError) as error:
                 problem.reason = f'Cannot prepare complete problem ({type(error).__name__})'
                 continue
+            if self.review in {'all', 'codex'}:
+                continue
             self._submit_ready(report, problem, course)
             if report.status == 'stopped':
                 break
@@ -284,6 +298,8 @@ class PolyVSPTestRunner:
         block = ProblemBlockID(course_id=course, block_id=parsed.block_id, block_type='problem')
         if report.attempts:
             time.sleep(1)
+        if self.checkpoint:
+            self.checkpoint(f'Отправка задания {report.attempts + 1}')
         report.attempts += 1
         try:
             score, total = self.app.submit_answers(course, block, result.answers, timeout=30, allow_redirects=False)
@@ -326,7 +342,9 @@ class PolyVSPTestRunner:
                 report.status, report.reason = 'blocked', 'No problem wrappers found; check login/access or source markup'
                 return report
             seen: set[str] = set()
-            for wrapper in wrappers:
+            for i, wrapper in enumerate(wrappers, 1):
+                if self.checkpoint:
+                    self.checkpoint(f'POLYVSP · задание {i} из {len(wrappers)}')
                 raw_id = str(wrapper.get('data-problem-id', ''))
                 if raw_id in seen:
                     report.problems.append(ProblemRunResult(block_id=raw_id, status='skipped', reason='Duplicate problem wrapper'))
@@ -334,13 +352,24 @@ class PolyVSPTestRunner:
                 seen.add(raw_id)
                 result = self._prepare(wrapper, course)
                 report.problems.append(result)
-                self._submit_ready(report, result, course)
+                if self.review != 'all':
+                    self._submit_ready(report, result, course)
                 if report.status == 'stopped':
                     break
             if report.status == 'complete' and isinstance(self.resolver, FallbackSolver) and len(self.resolver.solvers) > 1:
                 self._finish_remaining(report, course, self.resolver)
+            if self.submit and report.status == 'complete' and self.review in {'all', 'codex'}:
+                ready = [p for p in report.problems if p.status == 'preview']
+                if ready and self.confirm and self.confirm(ready):
+                    for problem in ready:
+                        self._submit_ready(report, problem, course)
+                        if report.status == 'stopped':
+                            break
             logger.info('POLYVSP URL run: submit=%s, problems=%s, attempts=%s, status=%s',
                         self.submit, len(report.problems), report.attempts, report.status)
+            return report
+        except RunCancelled:
+            report.status, report.reason = 'stopped', 'Остановлено пользователем'
             return report
         finally:
             report.elapsed = time.monotonic() - started

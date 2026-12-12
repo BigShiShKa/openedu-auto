@@ -1,0 +1,512 @@
+"""Desktop actions. Only Bridge is exposed to the bundled page."""
+
+import hashlib
+import json
+import re
+import threading
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from requests import RequestException
+
+from errors import GenericOpenEduError, ReloginReceived, Unauthorized
+from src import config
+from src.auth_providers.urfu import login_urfu
+from src.automation.polyvsp_test_runner import (
+    PolyVSPTestRunner,
+    RunCancelled,
+    parse_test_url,
+)
+from src.openedu.auth import cookiejar_to_dict, dict_to_cookiejar
+from src.openedu.ids import CourseID
+from src.openedu.local_api_storage import DummyApiStorage
+from src.openedu.openedu import OpenEdu
+from src.openedu.questions.fill import FillQuestion
+from src.providers.polyvsp.models import PolyVSPError
+from src.providers.polyvsp.security import validate_source_url
+from src.ui.polyvsp import ReferenceImageDescriber, ReferenceSession
+
+
+class Notice(ValueError):
+    pass
+
+
+def course_id(url):
+    u = urlsplit(url.strip())
+    match = re.search(r"/course-v1:(\w+\+\w+\+\w+)(?:/|$)", unquote(u.path))
+    if (
+        u.scheme != "https"
+        or u.netloc not in ("apps.openedu.ru", "courses.openedu.ru", "openedu.ru")
+        or not match
+    ):
+        raise Notice(
+            "Откройте курс в OpenEdu и скопируйте ссылку с course-v1 из адресной строки."
+        )
+    return CourseID.parse(match[1])
+
+
+def selected_urls(cid, urls):
+    result = {}
+    for url in urls:
+        try:
+            course, seq, vert = parse_test_url(url.strip())
+        except ValueError:
+            raise Notice(
+                "Нужна полная ссылка на страницу теста в apps.openedu.ru."
+            ) from None
+        if str(course) != str(cid):
+            raise Notice("Этот тест относится к другому курсу.")
+        result[str(vert)] = (
+            f"https://apps.openedu.ru/learning/course/course-v1:{course}/{seq}/{vert}"
+        )
+    return list(result.values())
+
+
+def discover(app, cid, update=lambda _: None):
+    course = app._api.course_info(cid)
+    tests = {}
+    skipped = 0
+    for i, chapter in enumerate(course.chapters, 1):
+        for seq in chapter.sequentials:
+            update(f"Раздел {i} из {len(course.chapters)} · {chapter.name}")
+            try:
+                data = app._api.get_sequential_block(cid, seq)
+                if (
+                    (data.get("gated_content") or {}).get("gated")
+                    or data.get("gated_sequence_paywall")
+                    or data.get("is_hidden_after_due")
+                    or data.get("is_proctored")
+                ):
+                    skipped += 1
+                    continue
+                for item in app.parser.parse_sequential_block_(data):
+                    if item.type != "problem" and not (
+                        item.graded
+                        and re.search(
+                            "тест|экзамен|контрольн|quiz|exam",
+                            item.title,
+                            re.IGNORECASE,
+                        )
+                    ):
+                        continue
+                    url = f"https://apps.openedu.ru/learning/course/course-v1:{cid}/{seq}/{item.id}"
+                    selected_urls(cid, [url])
+                    tests[str(item.id)] = {
+                        "url": url,
+                        "title": item.title,
+                        "chapter": chapter.name,
+                        "visited": item.complete,
+                    }
+            except (RequestException, GenericOpenEduError, KeyError, ValueError):
+                skipped += 1
+    return {
+        "id": str(cid),
+        "name": course.name,
+        "org": cid.org,
+        "tests": list(tests.values()),
+        "skipped": skipped,
+    }
+
+
+def write_private(path, data):
+    import win32crypt
+
+    blob = win32crypt.CryptProtectData(
+        json.dumps(data).encode(), "OpenEdu Auto", None, None, None, 1
+    )
+    temp = path.with_suffix(".tmp")
+    temp.write_bytes(blob)
+    temp.replace(path)
+
+
+def read_private(path):
+    import win32crypt
+
+    return json.loads(
+        win32crypt.CryptUnprotectData(path.read_bytes(), None, None, None, 1)[1]
+    )
+
+
+def describe(p):
+    return {
+        "status": p.status,
+        "reason": p.reason,
+        "score": p.score,
+        "total": p.total,
+        "questions": [
+            {
+                "text": r.question,
+                "answer": r.answer,
+                "source": r.source,
+                "reason": r.reason,
+            }
+            for r in p.resolutions
+        ],
+    }
+
+
+class Interrupted(RunCancelled):
+    pass
+
+
+class Service:
+    def __init__(self):
+        self.root = Path(config.userdata_dir) / "desktop"
+        self.root.mkdir(exist_ok=True, parents=True)
+        self.session = self.root / "session.bin"
+        self.user = ""
+        self.state = {}
+        self.progress = {}
+        self.lock = threading.Lock()
+        self.condition = threading.Condition()
+        self.answer = None
+        self.cancelled = False
+        self.paused = False
+        self.app = None
+
+    def _connect(self, user, jar=None, login=None):
+        app = OpenEdu(ReferenceImageDescriber(), storage=DummyApiStorage())
+        api = app._api
+        original = api.session.send
+
+        def bounded(request, **kw):
+            kw["timeout"] = kw.get("timeout") or 25
+            return original(request, **kw)
+
+        api.session.send = bounded
+        if jar is not None:
+            api.session.cookies = dict_to_cookiejar(jar)
+        if login:
+            api.session.cookies.clear()
+            provider, username, password = login
+            if provider == "УрФУ":
+                login_urfu(api.session, username, password)
+            else:
+                api.auth.login(username, password)
+        if not app.has_login_data:
+            raise Unauthorized()
+        api.auth.refresh()
+        if api.status().get("auth") not in (True, 1, "1"):
+            raise Unauthorized()
+        api.refreshed = True
+        profile = self.root / (hashlib.sha256(user.encode()).hexdigest() + ".bin")
+        state = (
+            read_private(profile)
+            if profile.exists()
+            else {"courses": [], "history": [], "codex": False}
+        )
+        self.app, self.user, self.profile, self.state = app, user, profile, state
+        self._save()
+        (self.root / "signed-out").touch()
+
+    def _save(self):
+        if self.user:
+            write_private(self.profile, self.state)
+            write_private(
+                self.session,
+                {
+                    "user": self.user,
+                    "jar": cookiejar_to_dict(self.app._api.session.cookies),
+                },
+            )
+
+    def _clear(self):
+        self.user = ""
+        self.state = {}
+        if self.app:
+            self.app._api.session.close()
+        self.app = None
+        self.session.unlink(missing_ok=True)
+
+    def _checkpoint(self, label):
+        with self.condition:
+            self.progress["step"] = label
+            self.condition.wait_for(lambda: self.cancelled or not self.paused)
+            if self.cancelled:
+                raise Interrupted()
+
+    def _confirm(self, ready):
+        with self.condition:
+            self.answer = None
+            self.progress["ticket"] = uuid.uuid4().hex
+            self.progress["review"] = [describe(p) for p in ready]
+            self.condition.wait_for(lambda: self.cancelled or self.answer is not None)
+            self.progress.pop("review", None)
+            if self.cancelled:
+                raise Interrupted()
+            return self.answer
+
+    def _queue(self, c, params, session):
+        urls = selected_urls(c["id"], params["urls"])
+        tests = {t["url"]: t for t in c["tests"]}
+        mode = params["mode"]
+        if (
+            not urls
+            or any(u not in tests for u in urls)
+            or mode not in ("preview", "codex", "auto", "all")
+        ):
+            raise Notice("Проверьте режим и список выбранных тестов.")
+        if mode == "codex" and not self.state["codex"]:
+            raise Notice("Включите Codex или выберите другой режим.")
+        solver = session.load()
+        results = []
+        self.progress.update(count=len(urls), results=results)
+        for i, url in enumerate(urls, 1):
+            t = tests[url]
+            self.progress.update(index=i, title=t["title"])
+            self._checkpoint("Проверка доступа")
+            self.app._api.refreshed = False
+            runner = PolyVSPTestRunner(
+                self.app,
+                solver,
+                submit=mode != "preview",
+                review=mode,
+                confirm=self._confirm,
+                checkpoint=self._checkpoint,
+            )
+            before = solver.stats.llm_calls
+            entry = {
+                "course": c["name"],
+                "title": t["title"],
+                "date": time.strftime("%d.%m.%Y %H:%M"),
+                "mode": mode,
+                "status": "interrupted",
+                "problems": [],
+                "calls": 0,
+                "reason": "",
+            }
+            self.state["history"].insert(0, entry)
+            self._save()
+            try:
+                report = runner.run(url)
+                entry.update(
+                    status=report.status,
+                    reason=report.reason,
+                    problems=[describe(p) for p in report.problems],
+                )
+                if report.problems:
+                    t["done"] = all(
+                        p.status == "submitted"
+                        or (
+                            p.status == "skipped"
+                            and p.reason.startswith("Already fully solved")
+                        )
+                        for p in report.problems
+                    )
+            finally:
+                entry["calls"] = solver.stats.llm_calls - before
+                results.append(entry)
+                self._save()
+            if report.status == "stopped":
+                break
+        return results
+
+    def _action(self, action, p):
+        if action == "boot":
+            if self.session.exists():
+                try:
+                    saved = read_private(self.session)
+                except Exception:  # noqa: BLE001 - handle invalid Windows protection keys
+                    raise Notice(
+                        "Не удалось открыть сессию Windows. Войдите заново."
+                    ) from None
+                self._connect(saved["user"], saved["jar"])
+            elif (
+                not (self.root / "signed-out").exists()
+                and Path(config.cookies_fn).exists()
+            ):
+                self._connect("Сессия консоли")
+            if self.session.exists() or Path(config.cookies_fn).exists():
+                (self.root / "signed-out").touch()
+            return
+        if action == "login":
+            name = p["name"].strip()
+            if (
+                not name
+                or not p["password"]
+                or p["provider"] not in ("OpenEdu", "УрФУ")
+            ):
+                raise Notice("Введите логин и пароль.")
+            self._connect(
+                p["provider"] + " · " + name, login=(p["provider"], name, p["password"])
+            )
+            return
+        if action == "logout":
+            (self.root / "signed-out").touch()
+            self._clear()
+            return
+        if not self.user:
+            raise Unauthorized()
+        courses = self.state["courses"]
+        if action == "pref":
+            self.state["codex"] = p["codex"] is True
+            return
+        c = next((x for x in courses if x["id"] == p.get("id")), None)
+        if action == "scan":
+            cid = course_id(p["url"])
+            c = next((x for x in courses if x["id"] == str(cid)), None)
+            new = discover(self.app, cid, self._checkpoint)
+            new["base"] = (
+                c["base"]
+                if c
+                else (
+                    config.get_polyvsp_settings().course_url
+                    if cid.course_id == "RUSHIS2"
+                    else ""
+                )
+            )
+            if c:
+                old = {t["url"]: t for t in c["tests"]}
+                for t in new["tests"]:
+                    t["done"] = old.pop(t["url"], {}).get("done", False)
+                new["tests"].extend(t for t in old.values() if t.get("manual"))
+                courses[courses.index(c)] = new
+            else:
+                courses.append(new)
+            return new["id"]
+        if action == "manual" and c:
+            url = selected_urls(c["id"], [p["url"]])[0]
+            if any(t["url"].split("/")[-1] == url.split("/")[-1] for t in c["tests"]):
+                raise Notice("Этот тест уже есть в курсе.")
+            cid, seq, vert = parse_test_url(url)
+            data = self.app._api.get_sequential_block(cid, seq)
+            item = next(
+                (
+                    t
+                    for t in self.app.parser.parse_sequential_block_(data)
+                    if t.id == vert
+                ),
+                None,
+            )
+            if (
+                not item
+                or (data.get("gated_content") or {}).get("gated")
+                or data.get("gated_sequence_paywall")
+                or data.get("is_hidden_after_due")
+            ):
+                raise Notice("Тест недоступен для этого аккаунта.")
+            c["tests"].append(
+                {
+                    "url": url,
+                    "title": item.title,
+                    "chapter": "Добавлено вручную",
+                    "manual": True,
+                }
+            )
+            return
+        if action == "remove" and c:
+            courses.remove(c)
+            return
+        if action == "catalog":
+            session = ReferenceSession(config.get_polyvsp_settings())
+            try:
+                return [d.model_dump() for d in session.repository.catalog()]
+            finally:
+                session.client.close()
+        base = validate_source_url(p["base"].strip())
+        settings = config.get_polyvsp_settings().model_copy(
+            update={
+                "course_url": base,
+                "fallback_llm": action == "run" and p.get("codex") is True,
+            }
+        )
+        session = ReferenceSession(settings)
+        try:
+            if action == "run" and c:
+                self.state["codex"] = settings.fallback_llm
+                c["base"] = base
+                return self._queue(c, p, session)
+            if action == "refresh":
+                session.load(force=True)
+                if c:
+                    c["base"] = base
+                return {
+                    "count": len(session.data.records),
+                    "title": session.data.title,
+                    "stale": session.data.stale,
+                }
+            if action == "lookup":
+                solver = session.load()
+                r = solver.resolve(FillQuestion(id="reference", text=p["text"].strip()))
+                if not r.match.record:
+                    return []
+                return [
+                    {
+                        "text": row.question,
+                        "answers": row.answers,
+                        "conflict": row.conflicting,
+                        "similarity": r.match.similarity,
+                    }
+                    for row in session.data.records
+                    if row.normalized_question == r.match.record.normalized_question
+                ]
+            raise Notice("Неизвестная операция.")
+        finally:
+            session.client.close()
+
+
+class Bridge:
+    def __init__(self, service):
+        self._s = service
+
+    def poll(self):
+        s = self._s
+        with s.condition:
+            return {**s.progress, "paused": s.paused, "cancelled": s.cancelled}
+
+    def control(self, cmd, ticket=None):
+        s = self._s
+        with s.condition:
+            if cmd == "stop":
+                s.cancelled = True
+            elif (
+                cmd in ("yes", "no")
+                and s.progress.get("review")
+                and ticket == s.progress.get("ticket")
+                and s.answer is None
+            ):
+                s.answer = cmd == "yes"
+            elif cmd in ("pause", "resume"):
+                s.paused = cmd == "pause"
+            s.condition.notify_all()
+
+    def call(self, action, params):
+        s = self._s
+        if not s.lock.acquire(False):
+            return {"error": "Дождитесь завершения операции."}
+        s.progress = {"step": "Подготовка"}
+        s.cancelled = s.paused = False
+        result = {}
+        try:
+            result["value"] = s._action(action, params)
+            s._save()
+        except Interrupted:
+            result["error"] = (
+                "Задача остановлена. Уже отправленные ответы сохранены в OpenEdu."
+            )
+        except (Unauthorized, ReloginReceived, AssertionError):
+            s._clear()
+            result["error"] = "Войдите заново. Проверьте способ входа, логин и пароль."
+        except Notice as e:
+            result["error"] = str(e)
+        except (RequestException, GenericOpenEduError):
+            result["error"] = (
+                "Проверьте сеть и доступ к курсу. Перед повтором сверьте баллы в OpenEdu."
+            )
+        except (PolyVSPError, ValueError):
+            result["error"] = (
+                "Проверьте ссылку и доступность базы POLYVSP."
+                if action != "login"
+                else "Не удалось выполнить вход. Проверьте способ авторизации."
+            )
+        except Exception as e:  # noqa: BLE001 - redact exceptions at UI boundary
+            result["error"] = (
+                f"Операция прервана ({type(e).__name__}). Проверьте подключение и состояние аккаунта."
+            )
+        finally:
+            result.update(user=s.user, state=s.state)
+            s.progress = {}
+            s.lock.release()
+        return result
