@@ -30,8 +30,12 @@ def display_run_report(report: TestRunReport) -> None:
         if problem.reason:
             print('Причина:', problem.reason)
     print(f'Режим: {"автоотправка" if report.submit else "просмотр без отправки"}; '
-          f'заданий обработано: {len(report.problems)}; попыток отправки: {report.attempts}; '
-          f'полный балл: {sum(p.status == "submitted" for p in report.problems)}; '
+          f'заданий обработано: {len(report.problems)}; '
+          f'готово к отправке: {sum(p.status == "preview" for p in report.problems)}; '
+          f'требуют проверки: {sum(p.status == "unresolved" for p in report.problems)}; '
+          f'пропущено: {sum(p.status == "skipped" for p in report.problems)}; '
+          f'попыток отправки: {report.attempts}; '
+          f'успешно отправлено: {sum(p.status == "submitted" for p in report.problems)}; '
           f'время: {report.elapsed:.1f} с')
     if report.reason:
         print('Состояние:', report.status, '—', report.reason)

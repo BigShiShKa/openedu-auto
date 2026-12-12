@@ -117,3 +117,20 @@ def test_server_access_errors_are_reported_without_answer_posts(local_source, st
     responses.get(SEQ_URL, status=status, json=body)
     assert run_polyvsp_url(URL, submit=True, app=app_for_test()) is None
     assert posts() == []
+
+
+def test_preview_summary_distinguishes_ready_answers_from_actual_submissions(capsys):
+    from src.automation.polyvsp_test_runner import ProblemRunResult
+    from src.ui.polyvsp_auto import display_run_report
+    report = RunReport(url=URL, problems=[
+        ProblemRunResult(block_id='one', status='preview'),
+        ProblemRunResult(block_id='two', status='preview'),
+        ProblemRunResult(block_id='three', status='unresolved'),
+        ProblemRunResult(block_id='four', status='skipped'),
+    ])
+    display_run_report(report)
+    output = capsys.readouterr().out
+    assert 'готово к отправке: 2' in output
+    assert 'требуют проверки: 1' in output
+    assert 'пропущено: 1' in output
+    assert 'успешно отправлено: 0' in output

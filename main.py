@@ -10,7 +10,7 @@ from src.ui.polyvsp import polyvsp_menu
 from src.ui.polyvsp_auto import run_polyvsp_url
 from tests.fakes import DummyDescriber, DummySolver
 
-version_string = "openedu-auto v1.2"
+version_string = "openedu-auto v1.2 | POLYVSP 1.1"
 setup_logging()
 logger = logging.getLogger(__name__)
 logger.debug(version_string)
