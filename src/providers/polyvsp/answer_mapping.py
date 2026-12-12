@@ -14,11 +14,42 @@ from src.providers.polyvsp.models import Record
 from src.providers.polyvsp.normalization import normalize
 
 
-def _unique_option(answer: str, options: list[str]) -> str:
+class _OptionNotFoundError(NoSolutionFoundError):
+    """No option matches; unlike ambiguity, this permits format expansion."""
+
+
+def _unique_option(answer: str, options: list[str], *, list_semicolons: bool = False) -> str:
     indices = [i for i, opt in enumerate(options) if normalize(opt) == normalize(answer)]
+    if not indices and list_semicolons:
+        # POLYVSP's ;/ list separator consumes a terminal semicolon, while
+        # OpenEdu may retain it on each checkbox label. Require one candidate.
+        key = normalize(answer).rstrip(';').strip()
+        if key:
+            indices = [i for i, opt in enumerate(options) if normalize(opt).rstrip(';').strip() == key]
+    if not indices:
+        raise _OptionNotFoundError('Answer text is not present among the available options')
     if len(indices) != 1:
         raise NoSolutionFoundError('Answer cannot be uniquely mapped to option text')
     return options[indices[0]]
+
+
+def _choice_answers(question: ChoiceQuestion, record: Record) -> list[str]:
+    answers: list[str] = []
+    for entry in record.answers:
+        try:
+            answers.append(_unique_option(entry, question.options, list_semicolons=question.multiple is True))
+        except _OptionNotFoundError:
+            if question.multiple is not True or re.search(r'\b(?:https?://|www\.)', entry, flags=re.IGNORECASE):
+                raise
+            # Some source rows join complete sentences with ./ rather than
+            # ///. Expand only confirmed checkbox questions, and only if every
+            # resulting sentence uniquely maps to a present option. Keep the
+            # preceding punctuation; dates, fractions and bare A/B are not split.
+            parts = re.split(r'(?<=[.!?])\s*/\s*(?=[A-ZА-ЯЁ])', entry)
+            if len(parts) < 2:
+                raise
+            answers.extend(_unique_option(part, question.options, list_semicolons=True) for part in parts)
+    return answers
 
 
 def _table_answer(question: AbstractMatchQuestion, record: Record) -> tuple[str, str]:
@@ -66,7 +97,7 @@ def compose_answer(question: Question, record: Record) -> tuple[str, str | list[
     if isinstance(question, ChoiceQuestion):
         if len(question.ids) != len(question.options):
             raise NoSolutionFoundError('Invalid choice option IDs')
-        answers = [_unique_option(ans, question.options) for ans in record.answers]
+        answers = _choice_answers(question, record)
         if len(set(answers)) != len(answers):
             raise NoSolutionFoundError('Duplicate answers in source')
         if len(answers) > 1 and question.multiple is not True:

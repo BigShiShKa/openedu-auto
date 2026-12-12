@@ -95,6 +95,56 @@ def test_reordered_multiple_and_single_choices():
     assert one.solve(choice('Q', ['Красный', 'Синий'])) == ('input_abc_1_1', 'choice_1')
 
 
+def test_multiple_choice_handles_terminal_list_semicolons():
+    solver = PolyVSPSolver(data([('Q', 'Первый факт<br>Второй факт')]))
+    question = choice('Q', ['Второй факт;', 'Иной факт;', 'Первый факт;'], multiple=True)
+    assert solver.solve(question) == ('input_abc_1_1[]', ['choice_2', 'choice_0'])
+
+
+def test_multiple_choice_maps_sentence_slash_parts_to_distinct_options():
+    solver = PolyVSPSolver(data([('Q', 'Первое событие произошло./Второе событие произошло.')]))
+    question = choice('Q', ['Второе событие произошло.', 'Другой факт.', 'Первое событие произошло.'], multiple=True)
+    assert solver.solve(question) == ('input_abc_1_1[]', ['choice_2', 'choice_0'])
+
+
+def test_semicolon_fallback_rejects_multiple_equivalent_options():
+    solver = PolyVSPSolver(data([('Q', 'Первый факт')]))
+    assert solver.resolve(choice('Q', ['Первый факт;', 'Первый факт;;'], multiple=True)).status == 'unresolved'
+
+
+@pytest.mark.parametrize('answer,options', [
+    ('3/4', ['3', '4']),
+    ('1914/1918', ['1914', '1918']),
+    ('https://example.org/A./B', ['https://example.org/A.', 'B']),
+    ('Первый/Второй', ['Первый', 'Второй']),
+])
+def test_ambiguous_slashes_are_not_inferred_as_multiple_answers(answer, options):
+    solver = PolyVSPSolver(data([('Q', answer)]))
+    assert solver.resolve(choice('Q', options, multiple=True)).status == 'unresolved'
+
+
+def test_whole_option_precedes_sentence_slash_splitting():
+    solver = PolyVSPSolver(data([('Q', 'Первый факт./Второй факт')]))
+    question = choice('Q', ['Первый факт.', 'Первый факт./Второй факт', 'Второй факт'], multiple=True)
+    assert solver.solve(question) == ('input_abc_1_1[]', ['choice_1'])
+
+
+def test_ambiguous_whole_option_does_not_fall_back_to_sentence_parts():
+    solver = PolyVSPSolver(data([('Q', 'Первый факт./Второй факт')]))
+    question = choice('Q', ['Первый факт./Второй факт', 'ПЕРВЫЙ ФАКТ./ВТОРОЙ ФАКТ', 'Первый факт.', 'Второй факт'], multiple=True)
+    assert solver.resolve(question).status == 'unresolved'
+
+
+def test_sentence_slash_answers_are_not_expanded_for_single_choice():
+    solver = PolyVSPSolver(data([('Q', 'Первый факт./Второй факт')]))
+    assert solver.resolve(choice('Q', ['Первый факт.', 'Второй факт'])).status == 'unresolved'
+
+
+def test_truncated_person_name_does_not_get_autocorrected():
+    solver = PolyVSPSolver(data([('Q', 'И.И. Петро')]))
+    assert solver.resolve(choice('Q', ['И.И. Петров', 'П.П. Иванов'])).status == 'unresolved'
+
+
 def test_duplicate_options_and_number_only_hints_are_unresolved():
     solver = PolyVSPSolver(data([('Q', 'Синий')]))
     assert solver.resolve(choice('Q', ['Синий', 'СИНИЙ'])).status == 'unresolved'
