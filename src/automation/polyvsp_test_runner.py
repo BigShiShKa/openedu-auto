@@ -6,6 +6,7 @@ import math
 import re
 import time
 from collections.abc import Callable
+from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
@@ -68,7 +69,7 @@ class ProblemRunResult:
 class TestRunReport:
     url: str
     submit: bool = False
-    status: Literal['complete', 'blocked', 'stopped'] = 'complete'
+    status: Literal['complete', 'blocked', 'stopped', 'external'] = 'complete'
     reason: str = ''
     problems: list[ProblemRunResult] = field(default_factory=list)
     initial_full: list[bool] = field(default_factory=list)
@@ -169,6 +170,38 @@ def _validated_field(question: Question, composed: tuple[str, str | list[str]], 
     return question.id, value
 
 
+def _inline_fill_questions(inner: BeautifulSoup) -> list[Question]:
+    """Reconstruct sentences containing native OpenEdu inline text fields."""
+    selector = '.capa_inputtype.inline.textline'
+    fields = inner.select('.problem input[type=text]')
+    other_fields = inner.select_one(
+        '.problem select, .problem textarea, .problem input[type=radio], .problem input[type=checkbox]'
+    )
+    if not fields or other_fields:
+        return []
+    ids, fragments = [], []
+    for i, original in enumerate(inner.select('.problem .inline[role=group]'), 1):
+        matching = original.select(f'{selector} input[type=text][id]')
+        if len(matching) != 1 or matching[0].has_attr('disabled') or matching[0].has_attr('readonly'):
+            return []
+        ids.append(str(matching[0]['id']))
+        group = copy(original)
+        line = group.select_one(selector)
+        if line is None:
+            return []
+        suffix = line.select_one('.trailing_text')
+        marker = f' [пропуск {i}] '
+        line.replace_with(marker + (suffix.get_text(' ', strip=True) if suffix else ''))
+        fragments.append(plain_text(str(group)))
+    if ids != [field.get('id') for field in fields]:
+        return []
+    prompt = ' '.join(fragments)
+    if not re.sub(r'\[пропуск \d+\]', '', prompt).strip():
+        return []
+    return [FillQuestion(id=field_id, text=f'{prompt}\nЗаполните пропуск {i}.')
+            for i, field_id in enumerate(ids, 1)]
+
+
 def is_full(wrapper: Tag) -> bool:
     score = _number(wrapper.get('data-problem-score'))
     total = _number(wrapper.get('data-problem-total-possible'))
@@ -218,8 +251,13 @@ def load_wrappers(app: OpenEdu, report: TestRunReport) -> list[Tag]:
         return []
     app.storage.cache.pop(f'https://courses.openedu.ru/xblock/{target}', None)
     page = app.get_vertical_page_html(target)
-    wrappers = BeautifulSoup(page, 'html.parser').select('div.problems-wrapper')
+    markup = BeautifulSoup(page, 'html.parser')
+    wrappers = markup.select('div.problems-wrapper')
     if not wrappers:
+        if markup.select_one('.xblock-student_view-openassessment .openassessment__steps'):
+            report.status = 'external'
+            report.reason = 'Свободный ответ проходит поэтапную проверку в OpenEdu.'
+            return []
         report.status, report.reason = 'blocked', 'No problem wrappers found; check login/access or source markup'
         return []
     return list(wrappers)
@@ -269,6 +307,9 @@ class PolyVSPTestRunner:
             # Use it only for one otherwise empty question; never prepend UI
             # counters or copy one shared heading into several response fields.
             questions = self.app.parser.parse_problem(inner)
+            inline_fill = not questions
+            if inline_fill:
+                questions = _inline_fill_questions(inner)
             if not questions:
                 raise ValueError('No supported questions found')
             if len(questions) == 1:
@@ -282,7 +323,7 @@ class PolyVSPTestRunner:
                     # Only strip standalone format examples, never the numbered items.
                     body = '\n'.join(line for line in body.splitlines() if not re.fullmatch(
                         r'Ответ запишите в формате:\s*\d+[.]?', line.strip(), re.IGNORECASE)).strip()
-                    if header and body and not body.startswith(header):
+                    if not inline_fill and header and body and not body.startswith(header):
                         body = f'{header}\n{body}'
                     if (_number(wrapper.get('data-attempts-used')) or 0) > 0 and _number(wrapper.get('data-problem-score')) == 0:
                         previous = inner.find('input', id=question.id)
@@ -315,7 +356,7 @@ class PolyVSPTestRunner:
                 if grouped:
                     # Pair fields only when the page alternates image and dropdown.
                     nodes = inner.select('.problem img, .wrapper-problem-response img, select')
-                    if not (self.submit and self.manual and len(images) == len(questions) <= 12
+                    if not (self.submit and self.manual and len(images) == len(questions) <= 16
                             and len(nodes) == 2 * len(questions)
                             and all(isinstance(q, SelectQuestion) and nodes[2*i] is images[i]
                                     and nodes[2*i+1].get('id') == q.id
@@ -339,12 +380,13 @@ class PolyVSPTestRunner:
                         result.resolutions.append(Resolution(question=title, source='Ручная проверка'))
                     return result
                 questions[0] = questions[0].model_copy(update={'image_paths': paths})
-            if len(questions) > 1 and all(isinstance(q, SelectQuestion) for q in questions):
+            if inline_fill or (len(questions) > 1 and all(isinstance(q, SelectQuestion) for q in questions)):
                 if any(extract_quest_id(q.id) != block.block_id for q in questions):
                     result.reason = 'Поля ответа не принадлежат этому заданию.'
                     return result
                 result.manual_only = True
-                result.reason = 'Проверьте все пункты задания перед общей отправкой.'
+                result.reason = ('Заполните пропуски в окне ручной проверки.' if inline_fill else
+                                 'Проверьте все пункты задания перед общей отправкой.')
                 result.questions = [
                     q if q.text.strip() else q.model_copy(update={'text': f'Пункт {i}'})
                     for i, q in enumerate(questions, 1)

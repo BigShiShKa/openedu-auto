@@ -372,3 +372,39 @@ def test_rest_of_batch_is_assembled_before_stop():
     report=PolyVSPTestRunner(app,solver,submit=True).run(URL)
     assert report.attempts==1 and report.status=='stopped'
     assert report.problems[1].status=='preview'
+
+
+@responses.activate
+def test_inline_fields_keep_text_on_both_sides_and_wait_for_confirmation():
+    def field(n, before, after):
+        return (
+            f'<div class="inline" role="group"><p>{before}'
+            f'<div class="capa_inputtype inline textline"><input type="text" id="input_abc_{n}_1">'
+            f'<span class="status">unanswered</span></div>{after}</p></div>'
+        )
+
+    register_page(wrapper(field(2, 'Before', 'between') + field(3, 'and', 'after')))
+    responses.post(problem_url(), json={'current_score': 1, 'total_possible': 1})
+
+    def review(number, problem):
+        assert number == 1 and not posts()
+        assert [' '.join(q.text.split()) for q in problem.questions] == [
+            'Before [пропуск 1] between and [пропуск 2] after Заполните пропуск 1.',
+            'Before [пропуск 1] between and [пропуск 2] after Заполните пропуск 2.',
+        ]
+        return ['first', 'second']
+
+    solver = Mock()
+    solver.resolve.side_effect = AssertionError('Inline fields require manual review')
+    report = PolyVSPTestRunner(app_for_test(), solver, submit=True, manual=review).run(URL)
+    assert report.attempts == 1
+    assert report.problems[0].answers == {'input_abc_2_1': 'first', 'input_abc_3_1': 'second'}
+
+
+@responses.activate
+def test_open_assessment_is_reported_as_external_with_no_submission():
+    register_page('<div class="xblock-student_view-openassessment"><ol class="openassessment__steps">'
+                  '<li class="step--response"></li></ol></div>')
+    report = PolyVSPTestRunner(app_for_test(), Mock(), submit=True).run(URL)
+    assert report.status == 'external'
+    assert report.attempts == 0 and not report.problems and not posts()

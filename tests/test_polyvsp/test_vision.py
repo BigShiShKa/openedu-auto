@@ -1,7 +1,9 @@
 import base64
+from io import BytesIO
 
 import pytest
 import responses
+from PIL import Image
 
 from errors import NoSolutionFoundError
 from src import config
@@ -34,6 +36,17 @@ def test_images_use_authenticated_session_and_cache_by_content(tmp_path):
     assert store.fetch(IMAGE) == first
     assert len(responses.calls) == 1
     assert 'fake-test-token' in responses.calls[0].request.headers.get('Cookie', '')
+
+
+@responses.activate
+def test_static_gif_is_converted_to_png(tmp_path):
+    with BytesIO() as data:
+        Image.new('RGB', (12, 8), 'white').save(data, format='GIF')
+        responses.get(IMAGE, body=data.getvalue(), content_type='image/gif')
+    saved = OpenEduImageStore(app_for_test()._api.session, tmp_path).fetch(IMAGE)
+    assert saved.suffix == '.png'
+    with Image.open(saved) as decoded:
+        assert decoded.format == 'PNG' and decoded.size == (12, 8)
 
 
 @responses.activate

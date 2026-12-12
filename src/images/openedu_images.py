@@ -3,9 +3,11 @@
 import hashlib
 import os
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
+from PIL import Image
 from requests import RequestException, Session
 
 from errors import NoSolutionFoundError
@@ -39,6 +41,23 @@ class OpenEduImageStore:
             return '.webp'
         raise NoSolutionFoundError('Image content is not a supported PNG, JPEG or WebP')
 
+    def _convert_gif(self, content: bytes) -> bytes:
+        width = int.from_bytes(content[6:8], 'little')
+        height = int.from_bytes(content[8:10], 'little')
+        if not width or not height or width * height > 4_000_000:
+            raise NoSolutionFoundError('GIF has unsupported dimensions')
+        with BytesIO(content) as source, BytesIO() as output:
+            try:
+                with Image.open(source, formats=['GIF']) as image:
+                    if image.is_animated:
+                        raise NoSolutionFoundError('Animated GIF requires review in OpenEdu')
+                    image.save(output, format='PNG')
+            except (OSError, ValueError, Image.DecompressionBombError):
+                raise NoSolutionFoundError('GIF could not be decoded') from None
+            if output.tell() > self.max_bytes:
+                raise NoSolutionFoundError('GIF exceeds the attachment size limit after conversion')
+            return output.getvalue()
+
     def fetch(self, value: str) -> Path:
         original = self._url(value)
         if original in self._memory:
@@ -65,6 +84,8 @@ class OpenEduImageStore:
                     content = b''.join(chunks)
             except RequestException:
                 raise NoSolutionFoundError('OpenEdu image could not be downloaded') from None
+            if content.startswith((b'GIF87a', b'GIF89a')):
+                content = self._convert_gif(content)
             suffix = self._suffix(content)
             self.directory.mkdir(parents=True, exist_ok=True)
             path = self.directory / (hashlib.sha256(content).hexdigest() + suffix)

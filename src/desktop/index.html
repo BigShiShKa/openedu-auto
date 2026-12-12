@@ -811,7 +811,7 @@
     function testStatus(t) {
       const p=t.progress;
       const count=p?.total ? p.correct+'/'+p.total+' верно' : '';
-      const stateLabel={blocked:'Нет доступа',interrupted:'Прервано',stopped:'Остановлено'}[p?.status];
+      const stateLabel={external:'Свободный ответ в OpenEdu',blocked:'Нет доступа',interrupted:'Прервано',stopped:'Остановлено'}[p?.status];
       if(stateLabel) return [count && p.status!=='stopped' ? count+' ранее' : count,stateLabel].filter(Boolean).join(' · ');
       if(t.done) return '✓ Полный балл';
       if(p?.mode==='preview') return [count,'Просмотр'].filter(Boolean).join(' · ');
@@ -983,6 +983,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
         'Submit control is not available': 'Кнопка отправки недоступна.',
         'Cannot prepare complete problem (ValueError)': 'Не удалось разобрать задание. Проверьте его в OpenEdu.',
         'No problem wrappers found; check login/access or source markup': 'На странице не найдены обычные тестовые задания.',
+        'Animated GIF requires review in OpenEdu': 'Откройте анимированное изображение в OpenEdu.',
         'Sequence access is restricted by the server': 'OpenEdu ограничил доступ к разделу.',
         'Vertical unavailable, absent from sequence, or proctored': 'Задание недоступно или требует прокторинга.',
         'No attempts remaining': 'Попытки исчерпаны.',

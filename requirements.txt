@@ -6,3 +6,4 @@ pydantic~=2.10.6
 fuzzywuzzy~=0.18.0
 responses~=0.25.7
 rapidfuzz~=3.14.0
+Pillow>=11.3,<13
