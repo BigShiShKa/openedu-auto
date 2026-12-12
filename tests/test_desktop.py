@@ -381,3 +381,34 @@ def test_edit_ready_selection_before_submit():
     ).run(URL)
     assert report.attempts == 1
     assert app.submit_answers.call_args.args[2] == {"input_abc_1_1": "choice_0"}
+
+
+@pytest.mark.parametrize("count", [2, 3])
+@responses.activate
+def test_grouped_image_dropdowns_are_manual_only(count, monkeypatch):
+    from src.images.openedu_images import OpenEduImageStore
+    from src.solvers.fallback_solver import FallbackSolver
+
+    monkeypatch.setattr(OpenEduImageStore, "fetch", lambda self, url: url)
+    content = "<p>Choose</p>" + "".join(
+        f'<p><img src="/{i}.jpg"></p><div class="wrapper-problem-response">'
+        f'<select id="input_abc_{i}_1"><option value="default">—</option>'
+        '<option value="x">A</option><option value="y">B</option></select></div>'
+        for i in range(1, count + 1)
+    )
+    register_page(wrapper(content))
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(1, 1))
+    solver = FallbackSolver([PolyVSPSolver(data([("Choose", "A")])), Mock()])
+    solver.resolve_remaining = Mock(side_effect=AssertionError())
+
+    def manual(number, p):
+        app.submit_answers.assert_not_called()
+        assert [q.image_paths for q in p.questions] == [[f"/{i}.jpg"] for i in range(1, count + 1)]
+        return [[i % 2] for i in range(count)]
+
+    report = PolyVSPTestRunner(app, solver, submit=True, manual=manual).run(URL)
+    assert report.attempts == 1
+    assert app.submit_answers.call_args.args[2] == {
+        f"input_abc_{i}_1": "x" if i % 2 else "y" for i in range(1, count + 1)
+    }

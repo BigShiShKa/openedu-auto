@@ -56,6 +56,7 @@ class ProblemRunResult:
     answers: AnswerPayload = field(default_factory=dict)
     questions: list[Question] = field(default_factory=list, repr=False)
     rejected_fill: str | None = field(default=None, repr=False)
+    manual_only: bool = False
     resolutions: list[Resolution] = field(default_factory=list)
     score: float | None = None
     total: float | None = None
@@ -226,12 +227,33 @@ class PolyVSPTestRunner:
                 result.reason = 'Duplicate answer field'
                 return result
             if images:
-                if len(questions) != 1 or len(images) > 4:
-                    result.reason = 'Для распознавания нужен один вопрос и не более четырёх изображений.'
+                grouped = len(questions) > 1
+                if grouped:
+                    # Pair fields only when the page alternates image and dropdown.
+                    nodes = inner.select('.problem img, .wrapper-problem-response img, select')
+                    if not (self.submit and self.manual and len(images) == len(questions) <= 12
+                            and len(nodes) == 2 * len(questions)
+                            and all(isinstance(q, SelectQuestion) and nodes[2*i] is images[i]
+                                    and nodes[2*i+1].get('id') == q.id
+                                    and extract_quest_id(q.id) == block.block_id
+                                    for i, q in enumerate(questions))):
+                        result.reason = 'Несколько полей с изображениями. Проверьте задание в OpenEdu.'
+                        return result
+                elif len(images) > 4 and not (self.submit and self.manual and len(images) <= 12):
+                    result.reason = 'Слишком много изображений для распознавания. Откройте задание в OpenEdu.'
                     return result
                 if self._image_store is None:
                     self._image_store = OpenEduImageStore(self.app._api.session, Path(config.userdata_dir) / 'codex_images')
                 paths = [str(self._image_store.fetch(str(image.get('data-src') or image.get('src') or ''))) for image in images]
+                if grouped or len(images) > 4:
+                    result.manual_only = True
+                    result.reason = 'Выберите ответы для изображений вручную.'
+                    for i, q in enumerate(questions):
+                        title = q.text.strip() or f'Изображение {i + 1}'
+                        result.questions.append(q.model_copy(update={
+                            'text': title, 'image_paths': [paths[i]] if grouped else paths}))
+                        result.resolutions.append(Resolution(question=title, source='Ручная проверка'))
+                    return result
                 questions[0] = questions[0].model_copy(update={'image_paths': paths})
             resolve = self.resolver.resolve_primary if isinstance(self.resolver, FallbackSolver) else self.resolver.resolve
             for question in questions:
@@ -280,7 +302,7 @@ class PolyVSPTestRunner:
             result.status, result.answers = 'preview', answers
 
     def _finish_remaining(self, report: TestRunReport, course: CourseID, solver: FallbackSolver) -> None:
-        remaining = [p for p in report.problems if p.status == 'unresolved' and p.questions]
+        remaining = [p for p in report.problems if p.status == 'unresolved' and p.questions and not p.manual_only]
         slots = [(p, i) for p in remaining for i, r in enumerate(p.resolutions) if r.status != 'resolved' and r.match.method != 'manual_candidate']
         if not slots:
             return

@@ -904,6 +904,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       already: 'Уже решено на полный балл',
       incorrect: 'Неполный балл',
       unresolved: 'Требует проверки',
+      external: 'Проверить в OpenEdu',
       error: 'Ошибка',
       preview: 'Подготовлено без отправки',
       complete: 'Обработка завершена',
@@ -912,6 +913,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       interrupted: 'Прервано',
     };
     function statusKey(p) {
+      if (p.status === 'unresolved' && !p.questions.length) return 'external';
       return p.status === 'skipped' && p.reason === 'Already fully solved according to the current server page'
         ? 'already' : p.status;
     }
@@ -957,12 +959,13 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
     }
     function manualDialog(x) {
       const job = x.manual;
+      let waitingImages = job.fields.filter(field=>field.images).length;
       const fields = job.fields.map((field,i) => {
         const input = field.kind === 'text'
           ? `<input class="authinput" id="manualText${i}" value="${esc(field.selected[0] || '')}" autocomplete="off" placeholder="Введите ответ">`
           : field.options.map((option,j)=>`<label class="opt"><input type="${field.kind}" name="field${i}" value="${j}" ${field.selected.includes(j)?'checked':''}><span>${esc(option)}</span></label>`).join('');
         return `<section class="manualField"><h2>${esc(field.text || 'Вопрос на изображении')}</h2>
-          ${field.images ? '<div id="pictures'+i+'"></div>':''}
+          ${field.images ? '<div id="pictures'+i+'">Загрузка изображения…</div>':''}
           <small>${field.kind==='checkbox'?'Выберите один или несколько вариантов':field.kind==='text'?'Текстовый ответ':'Выберите один вариант'}</small>
           ${input}
           ${field.hint.length?'<p class="tag">Подсказка POLYVSP · '+esc(field.hint.join(' · '))+'</p>':''}
@@ -971,7 +974,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       modal('Ручная проверка',`<p>${esc(x.title)} · Задание № ${job.number}</p>
         <div id="manualBody">${fields}</div>
         ${job.rejected?'<p class="danger">Уже получено 0 баллов за «'+esc(job.rejected)+'». Повтор исключён.</p>':''}
-        <small id="manualNote">Подтверждение расходует попытку OpenEdu.</small>
+        <small id="manualNote">Все поля этого задания отправятся вместе. Подтверждение расходует попытку OpenEdu.</small>
         <div class="row"><button id="omit">Пропустить</button><button id="approve" class="primary" disabled>Подтвердить и отправить</button></div>`);
       m.onclose=()=>{api.control('no',x.ticket);m.onclose=null};
       $('omit').onclick=()=>decide('no');
@@ -979,7 +982,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
         ? $('manualText'+i).value.trim()
         : [...m.querySelectorAll('input[name=field'+i+']:checked')].map(e=>Number(e.value)));
       const validate=()=>{const values=read();
-        $('approve').disabled=values.some(value=>!value.length || value===job.rejected);
+        $('approve').disabled=waitingImages>0 || values.some(value=>!value.length || value===job.rejected);
       };
       $('manualBody').oninput=validate;
       $('approve').onclick=()=>{validate();if(!$('approve').disabled)decide('manual',read())};
@@ -987,8 +990,23 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       job.fields.forEach(async (field,i)=>{
         if(!field.images)return;
         const el=$('pictures'+i);
-        const images=await api.pictures(x.ticket,i);
-        el.innerHTML=images.map(src=>'<img alt="Иллюстрация к заданию" src="'+esc(src)+'">').join('');
+        try {
+          const images=await api.pictures(x.ticket,i);
+          if (!images.length) throw Error();
+          const pictures=await Promise.all(images.map(src=>new Promise((resolve,reject)=>{
+            const img=new Image();
+            img.alt='Иллюстрация к заданию';
+            img.onload=()=>resolve(img);
+            img.onerror=reject;
+            img.src=src;
+          })));
+          if (!el.isConnected) return;
+          el.replaceChildren(...pictures);
+          waitingImages--;
+          validate();
+        } catch {
+          el.textContent='Не удалось показать изображение. Пропустите задание и проверьте его в OpenEdu.';
+        }
       });
     }
     async function startRun() {
