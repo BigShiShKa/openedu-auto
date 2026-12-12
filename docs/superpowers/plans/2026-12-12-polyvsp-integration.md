@@ -72,6 +72,6 @@ GitHub connector can identify BigShiShKa but exposes no fork operation. Browser 
 
 ## Completion record
 
-Fork created successfully through GitHub REST API with an existing non-interactive Git credential: `https://github.com/BigShiShKa/openedu-auto`. Inline implementation and self-review completed. Final pytest: 112 passed, 1 upstream xfailed. Scoped Ruff/mypy pass; full Ruff reports 94 inherited findings and full mypy the same 46 inherited errors. Exact logs and commands: `docs/validation/`, `docs/polyvsp-report.md`.
+Fork created successfully through GitHub REST API with an existing non-interactive Git credential: `https://github.com/BigShiShKa/openedu-auto`. Inline implementation and self-review completed. Final pytest after the user-reported plain-text warning fix: 116 passed, 1 upstream xfailed. Scoped Ruff/mypy pass; full Ruff reports 94 inherited findings and full mypy the same 46 inherited errors. Exact logs and commands: `docs/validation/`, `docs/polyvsp-report.md`.
 
 Decisions: no optional semantic model; support TablePress HTML and conservative explicit table mappings; reject review-only=false; retain unrelated baseline lint/type findings as documented rather than rewrite the original parsers or authentication code. Final review added regressions for legitimate UI-label answers, configured model quorum and secret redaction.

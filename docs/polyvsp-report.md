@@ -65,7 +65,7 @@
 | `src/automation/autosolver.py`, `src/automation/openedu_processor.py` | Защита справочного режима и корректные отметки/неподдерживаемые вопросы |
 | `src/openedu/api.py` | Проверка результата до отметки; обновление HTML и invalidation после отправки |
 | `src/log.py` | Маскирование ключей/credential headers и ограничение debug SDK |
-| `tests/test_polyvsp/__init__.py`, `fixtures/course.html`, `test_provider.py`, `test_matching.py`, `test_resilience.py`, `test_workflow.py` | 58 новых тестовых случаев провайдера и интеграции |
+| `tests/test_polyvsp/__init__.py`, `fixtures/course.html`, `test_provider.py`, `test_matching.py`, `test_resilience.py`, `test_workflow.py` | 62 новых тестовых случая провайдера и интеграции |
 | `tests/test_regressions.py` | 8 регрессий исправлений оригинала |
 | `requirements.txt`, `requirements-dev.txt`, `.gitignore` | RapidFuzz, закреплённые инструменты проверок и игнорирование локальных данных |
 | `README.md`, `docs/user/polyvsp.md` | Установка, конфигурация, использование и ограничения |
@@ -79,7 +79,7 @@
 
 | Проверка | Исходный master | Итог |
 |---|---|---|
-| `python -m pytest -q --disable-warnings` | 46 passed, 1 xfailed | **112 passed, 1 xfailed**, 123 предупреждения, 3.83 с |
+| `python -m pytest -q --disable-warnings` | 46 passed, 1 xfailed | **116 passed, 1 xfailed**, 122 предупреждения, 3.56 с |
 | `ruff check .` | 96 замечаний | **94 замечания**, код возврата 1 |
 | `python -m mypy` | 46 ошибок в 10 файлах | **Те же 46 ошибок в 10 файлах**, проверено 69 исходных файлов, код возврата 1 |
 | Ruff на провайдере, новых решателях, UI и конфигурации | — | **Успешно**, код возврата 0 |
@@ -109,6 +109,13 @@ redirects/robots/429/offline, ленивый резерв, реальные/cach
 ruff check src/providers src/solvers/polyvsp_solver.py src/solvers/fallback_solver.py src/ui/polyvsp.py src/ui/solver_utils.py src/config.py
 python -m mypy src/providers src/solvers/polyvsp_solver.py src/solvers/fallback_solver.py src/ui/polyvsp.py src/ui/solver_utils.py src/config.py --follow-imports=silent
 ```
+
+После пользовательской проверки исправлено предупреждение
+`MarkupResemblesLocatorWarning`: строки без HTML-тегов декодируются через
+`html.unescape`, а не передаются HTML-парсеру. Добавлены четыре регрессионных
+случая (слэш в вопросе, URL, имя файла, HTML-сущности). Пользовательский пример
+одиночного выбора повторно проверен на локальной базе: `resolved`, `raw`, 100%,
+без предупреждения. Изменённый нормализатор проходит Ruff и mypy.
 
 ## Исправленные дефекты оригинала
 

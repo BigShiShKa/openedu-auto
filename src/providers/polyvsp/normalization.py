@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from html import unescape
 
 from bs4 import BeautifulSoup
 
@@ -10,16 +11,21 @@ _TRANSLATION = str.maketrans({**dict.fromkeys('«»“”„‟', '"'), **dict.f
 
 
 def plain_text(html: str) -> str:
-    soup = BeautifulSoup(html, 'html.parser')
-    for node in soup.select('script, style, button, .sr-only, .status, .notification, .problem-progress'):
-        node.decompose()
-    for node in soup.select('br'):
-        node.replace_with('\n')
-    for node in soup.select('p, div, li'):
-        node.insert_before('\n')
-        node.insert_after('\n')
-    # Do not introduce spaces in words split by inline formatting tags.
-    raw = soup.get_text()
+    if '<' not in html:
+        # Plain text may contain slashes, URLs or filenames. It needs entity
+        # decoding, not HTML parsing (which warns about locator-like input).
+        raw = unescape(html)
+    else:
+        soup = BeautifulSoup(html, 'html.parser')
+        for node in soup.select('script, style, button, .sr-only, .status, .notification, .problem-progress'):
+            node.decompose()
+        for node in soup.select('br'):
+            node.replace_with('\n')
+        for node in soup.select('p, div, li'):
+            node.insert_before('\n')
+            node.insert_after('\n')
+        # Do not introduce spaces in words split by inline formatting tags.
+        raw = soup.get_text()
     lines = [re.sub(r'[^\S\n]+', ' ', line).strip() for line in raw.splitlines()]
     return '\n'.join(line for line in lines if line)
 

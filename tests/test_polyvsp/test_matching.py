@@ -1,6 +1,8 @@
 import json
+import warnings
 
 import pytest
+from bs4 import MarkupResemblesLocatorWarning
 
 from errors import NoSolutionFoundError
 from src.openedu.questions.choice import ChoiceQuestion
@@ -32,6 +34,18 @@ def test_normalization_preserves_meaning_and_inline_markup():
     assert normalize('Сло<b>во</b>') == 'слово'
     assert normalize('10 м²') != normalize('10 м2')
     assert normalize('не 1917') != normalize('1917')
+
+
+@pytest.mark.parametrize('text,expected', [
+    ('В каком году исполнилось/исполнится 100 лет?', 'в каком году исполнилось/исполнится 100 лет?'),
+    ('https://polyvsp.ru/istrus2/', 'https://polyvsp.ru/istrus2/'),
+    ('answers.txt', 'answers.txt'),
+    ('Первый&nbsp;/&nbsp;второй &amp; третий', 'первый / второй & третий'),
+])
+def test_plain_text_is_not_mistaken_for_a_file(text, expected):
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', MarkupResemblesLocatorWarning)
+        assert normalize(text) == expected
 
 
 def test_ui_label_words_can_be_legitimate_answers():
