@@ -94,7 +94,7 @@ class ReferenceSession:
         counters = self.stats.model_dump(exclude={'started_at'})
         labels = {'total': 'Всего вопросов', 'exact': 'Точные совпадения', 'fuzzy': 'Нечёткие совпадения',
                   'llm_answers': 'Ответы LLM', 'ambiguous': 'Неоднозначные', 'not_found': 'Не найдены',
-                  'llm_calls': 'HTTP-обращения к LLM'}
+                  'llm_calls': 'Вызовы LLM'}
         print('; '.join(f'{labels[key]}: {value}' for key, value in counters.items()))
         print(f'HTTP POLYVSP: {self.client.http_requests}; время: {time.monotonic() - self.stats.started_at:.1f} с')
 

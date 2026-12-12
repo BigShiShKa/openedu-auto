@@ -24,6 +24,9 @@ class PolyVSPSolver(AbstractSolver):
     def resolve(self, question: Question) -> Resolution:
         self.stats.total += 1
         match = self.matcher.match(question.text)
+        if question.image_paths:
+            match.status = 'unresolved'
+            match.reason = 'Image-dependent question requires vision fallback'
         result = Resolution(question=question.text, match=match, reason=match.reason)
         if match.record is not None:
             result.answer = match.record.answers

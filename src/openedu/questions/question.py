@@ -2,7 +2,7 @@ from abc import abstractmethod, ABC
 from typing import Any
 
 from bs4 import Tag
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Question(BaseModel, ABC):
@@ -11,6 +11,7 @@ class Question(BaseModel, ABC):
     id: str
 
     correct_answer: Any | None = None
+    image_paths: list[str] = Field(default_factory=list, exclude=True)
 
     @abstractmethod
     def query(self) -> str:

@@ -24,6 +24,7 @@ Config = TypedDict(
         "openai-base-url": str,
         "openai-model": str,
         "consensus-models": list[str],
+        "llm-backend": Literal['openai', 'codex'],
         "polyvsp-enabled": bool,
         "polyvsp-course-url": str,
         "polyvsp-cache-ttl-hours": float,
@@ -42,7 +43,7 @@ Config = TypedDict(
 ConfigKeys = Literal["last-course", "openrouter-key", "openai-key", "openai-base-url",
 "openai-model", "consensus-models", "polyvsp-enabled", "polyvsp-course-url", "polyvsp-cache-ttl-hours",
 "polyvsp-match-threshold", "polyvsp-review-threshold", "polyvsp-match-margin", "polyvsp-fallback-llm",
-"polyvsp-review-only", "polyvsp-timeout-seconds", "polyvsp-retries", "polyvsp-min-interval-seconds"]
+"polyvsp-review-only", "polyvsp-timeout-seconds", "polyvsp-retries", "polyvsp-min-interval-seconds", "llm-backend"]
 
 
 class PolyVSPSettings(BaseModel):
@@ -84,6 +85,8 @@ def get_polyvsp_settings(values: Mapping[str, Any] | None = None) -> PolyVSPSett
 
 
 def set_config(key: ConfigKeys, val):
+    if key == 'llm-backend' and val not in {'openai', 'codex'}:
+        raise ConfigError('llm-backend must be openai or codex')
     if key.startswith('polyvsp-'):
         get_polyvsp_settings({**config, key: val})
     config[key] = val

@@ -7,13 +7,16 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, Protocol
 from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 from requests import RequestException
 
-from errors import GenericOpenEduError, UnsupportedProblemType
+from errors import GenericOpenEduError, NoSolutionFoundError, UnsupportedProblemType
+from src import config
+from src.images.openedu_images import OpenEduImageStore
 from src.openedu.ids import (
     BlockID,
     CourseID,
@@ -30,6 +33,7 @@ from src.openedu.questions.select import SelectQuestion
 from src.openedu.utils import extract_quest_id, parse_page_url
 from src.providers.polyvsp.models import Resolution
 from src.providers.polyvsp.normalization import plain_text
+from src.solvers.fallback_solver import FallbackSolver
 from src.solvers.utils import extract_choice_from_id
 
 logger = logging.getLogger(__name__)
@@ -46,6 +50,7 @@ class ProblemRunResult:
     status: Literal['preview', 'submitted', 'unresolved', 'skipped', 'incorrect', 'error'] = 'unresolved'
     reason: str = ''
     answers: AnswerPayload = field(default_factory=dict)
+    questions: list[Question] = field(default_factory=list, repr=False)
     resolutions: list[Resolution] = field(default_factory=list)
     score: float | None = None
     total: float | None = None
@@ -153,6 +158,7 @@ class PolyVSPTestRunner:
     def __init__(self, app: OpenEdu, resolver: Resolver, *, submit: bool = False,
                  on_result: Callable[[Resolution], None] | None = None):
         self.app, self.resolver, self.submit, self.on_result = app, resolver, submit, on_result
+        self._image_store: OpenEduImageStore | None = None
 
     def _prepare(self, wrapper: Tag, course: CourseID) -> ProblemRunResult:
         raw_id = str(wrapper.get('data-problem-id', ''))
@@ -167,7 +173,8 @@ class PolyVSPTestRunner:
             if reason:
                 result.status, result.reason = 'skipped', reason
                 return result
-            if inner.select_one('.problem img, .wrapper-problem-response img') is not None:
+            images = inner.select('.problem img, .wrapper-problem-response img')
+            if images and not getattr(self.resolver, 'supports_images', False):
                 result.reason = 'Задание содержит изображения и требует ручной проверки.'
                 return result
             # Some OpenEdu courses place the complete question in the header.
@@ -180,9 +187,23 @@ class PolyVSPTestRunner:
                 header_text = _header_question_text(inner)
                 if header_text:
                     questions[0] = questions[0].model_copy(update={'text': header_text})
-            unresolved: list[str] = []
+            if any(not isinstance(q, (ChoiceQuestion, SelectQuestion, FillQuestion, AbstractMatchQuestion)) for q in questions):
+                result.reason = 'Неподдерживаемый тип вопроса.'
+                return result
+            if len({q.id for q in questions}) != len(questions):
+                result.reason = 'Duplicate answer field'
+                return result
+            if images:
+                if len(questions) != 1 or len(images) > 4:
+                    result.reason = 'Для распознавания нужен один вопрос и не более четырёх изображений.'
+                    return result
+                if self._image_store is None:
+                    self._image_store = OpenEduImageStore(self.app._api.session, Path(config.userdata_dir) / 'codex_images')
+                paths = [str(self._image_store.fetch(str(image.get('data-src') or image.get('src') or ''))) for image in images]
+                questions[0] = questions[0].model_copy(update={'image_paths': paths})
+            resolve = self.resolver.resolve_primary if isinstance(self.resolver, FallbackSolver) else self.resolver.resolve
             for question in questions:
-                if not question.text.strip():
+                if not question.text.strip() and not question.image_paths:
                     result.reason = 'Не удалось извлечь текст вопроса из тела или содержательного заголовка задания.'
                     result.answers = {}
                     return result
@@ -190,26 +211,83 @@ class PolyVSPTestRunner:
                     result.reason = 'Поля ответа не принадлежат этому заданию.'
                     result.answers = {}
                     return result
-                resolution = self.resolver.resolve(question)
+                resolution = resolve(question)
                 result.resolutions.append(resolution)
                 if self.on_result:
                     self.on_result(resolution)
-                if resolution.status != 'resolved' or resolution.composed is None:
-                    unresolved.append(resolution.reason or 'Unresolved question')
-                    continue
-                key, value = _validated_field(question, resolution.composed, block)
-                if key in result.answers:
-                    raise ValueError('Duplicate answer field')
-                result.answers[key] = value
-            if unresolved or len(result.answers) != len(questions):
-                result.reason = '; '.join(unresolved) or 'Incomplete problem payload'
-                result.answers = {}
-            else:
-                result.status = 'preview'
+            result.questions = questions
+            self._assemble(result, block)
+        except OSError:
+            result.reason = 'Не удалось сохранить изображение задания.'
+        except NoSolutionFoundError as error:
+            result.reason = str(error)
+            result.answers = {}
         except (UnsupportedProblemType, ValueError, TypeError, KeyError, AttributeError) as error:
+            result.questions = []
             result.reason = f'Cannot prepare complete problem ({type(error).__name__})'
             result.answers = {}
         return result
+
+    @staticmethod
+    def _assemble(result: ProblemRunResult, block: ProblemBlockID) -> None:
+        answers: AnswerPayload = {}
+        missing = []
+        for question, resolution in zip(result.questions, result.resolutions, strict=True):
+            if resolution.status != 'resolved' or resolution.composed is None:
+                missing.append(resolution.reason or 'Unresolved question')
+                continue
+            key, value = _validated_field(question, resolution.composed, block)
+            if key in answers:
+                raise ValueError('Duplicate answer field')
+            answers[key] = value
+        result.reason = '; '.join(missing)
+        if not missing and answers:
+            result.status, result.answers = 'preview', answers
+
+    def _finish_remaining(self, report: TestRunReport, course: CourseID, solver: FallbackSolver) -> None:
+        remaining = [p for p in report.problems if p.status == 'unresolved' and p.questions]
+        slots = [(p, i) for p in remaining for i, r in enumerate(p.resolutions) if r.status != 'resolved']
+        if not slots:
+            return
+        updates = solver.resolve_remaining([(p.questions[i], p.resolutions[i]) for p, i in slots])
+        for (problem, index), result in zip(slots, updates, strict=True):
+            problem.resolutions[index] = result
+            if self.on_result:
+                self.on_result(result)
+        for problem in remaining:
+            block = ProblemBlockID(course_id=course, block_id=BlockID.parse(problem.block_id).block_id, block_type='problem')
+            try:
+                self._assemble(problem, block)
+            except (UnsupportedProblemType, ValueError, TypeError, KeyError, AttributeError) as error:
+                problem.reason = f'Cannot prepare complete problem ({type(error).__name__})'
+                continue
+            self._submit_ready(report, problem, course)
+            if report.status == 'stopped':
+                break
+
+    def _submit_ready(self, report: TestRunReport, result: ProblemRunResult, course: CourseID) -> None:
+        if not self.submit or result.status != 'preview':
+            return
+        parsed = BlockID.parse(result.block_id)
+        block = ProblemBlockID(course_id=course, block_id=parsed.block_id, block_type='problem')
+        if report.attempts:
+            time.sleep(1)
+        report.attempts += 1
+        try:
+            score, total = self.app.submit_answers(course, block, result.answers, timeout=30, allow_redirects=False)
+            result.score, result.total = _number(score), _number(total)
+            if (result.score is None or result.total is None or result.total <= 0
+                    or result.score < 0 or result.score > result.total):
+                raise ValueError('Unusable submission score')
+            if result.score < result.total:
+                result.status, result.reason = 'incorrect', 'Server did not award full score; stopped without retry'
+                report.status, report.reason = 'stopped', result.reason
+                return
+            result.status = 'submitted'
+        except (RequestException, GenericOpenEduError, ValueError, TypeError, KeyError) as error:
+            result.status = 'error'
+            result.reason = f'Submission outcome uncertain ({type(error).__name__}); no automatic retry'
+            report.status, report.reason = 'stopped', result.reason
 
     def run(self, url: str) -> TestRunReport:
         course, seq, target = parse_test_url(url)
@@ -244,29 +322,11 @@ class PolyVSPTestRunner:
                 seen.add(raw_id)
                 result = self._prepare(wrapper, course)
                 report.problems.append(result)
-                if not self.submit or result.status != 'preview':
-                    continue
-                parsed = BlockID.parse(result.block_id)
-                block = ProblemBlockID(course_id=course, block_id=parsed.block_id, block_type='problem')
-                if report.attempts:
-                    time.sleep(1)
-                report.attempts += 1
-                try:
-                    score, total = self.app.submit_answers(course, block, result.answers, timeout=30, allow_redirects=False)
-                    result.score, result.total = _number(score), _number(total)
-                    if (result.score is None or result.total is None or result.total <= 0
-                            or result.score < 0 or result.score > result.total):
-                        raise ValueError('Unusable submission score')
-                    if result.score < result.total:
-                        result.status, result.reason = 'incorrect', 'Server did not award full score; stopped without retry'
-                        report.status, report.reason = 'stopped', result.reason
-                        break
-                    result.status = 'submitted'
-                except (RequestException, GenericOpenEduError, ValueError, TypeError, KeyError) as error:
-                    result.status = 'error'
-                    result.reason = f'Submission outcome uncertain ({type(error).__name__}); no automatic retry'
-                    report.status, report.reason = 'stopped', result.reason
+                self._submit_ready(report, result, course)
+                if report.status == 'stopped':
                     break
+            if report.status == 'complete' and isinstance(self.resolver, FallbackSolver) and len(self.resolver.solvers) > 1:
+                self._finish_remaining(report, course, self.resolver)
             logger.info('POLYVSP URL run: submit=%s, problems=%s, attempts=%s, status=%s',
                         self.submit, len(report.problems), report.attempts, report.status)
             return report

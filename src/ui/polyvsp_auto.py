@@ -58,6 +58,10 @@ def run_polyvsp_url(url: str, *, submit: bool = False, llm_fallback: bool = Fals
         print('POLYVSP: автоотправка включена для указанной страницы.' if submit
               else 'POLYVSP: просмотр результатов, ответы в OpenEdu не отправляются.')
         print(f'Резерв LLM для этого запуска: {llm_fallback}')
+        if llm_fallback:
+            print('LLM backend:', config.config.get('llm-backend', 'openai'))
+            if config.config.get('llm-backend') == 'codex':
+                print('Сначала POLYVSP, затем один запрос Codex для оставшихся вопросов без кэшированного ответа.')
         report = PolyVSPTestRunner(app, resolver, submit=submit, on_result=display_result).run(url)
         display_run_report(report)
         return report
