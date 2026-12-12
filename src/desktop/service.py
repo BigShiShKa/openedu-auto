@@ -313,6 +313,8 @@ class Service:
                 "fields": fields,
                 "reason": problem.reason,
                 "rejected": problem.rejected_fill,
+                "table_headers": problem.table_headers,
+                "table_prompt": problem.table_prompt,
             },
         )
         return response if isinstance(response, list) else None

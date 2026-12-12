@@ -552,6 +552,11 @@
     .manualField h2{white-space:pre-line;font-size:17px}
     .manualField small,#manualNote{margin:8px 0 12px;display:block}
     .manualField img{max-width:100%;max-height:280px;object-fit:contain}
+    dialog:has(.manualTable){width:min(980px,95vw)}
+    .manualTable{border-collapse:collapse;width:100%;min-width:680px;table-layout:fixed}
+    .manualTable th,.manualTable td{padding:10px;border:1px solid var(--line);text-align:left}
+    .manualTable th{vertical-align:top}
+    .manualTable select{width:100%;min-width:0}
     .opt{padding:12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;margin:8px 0}
     .opt:hover{background:#292c30}.opt:has(:checked){background:#233b33;border-color:var(--mint)}
     .opt input{flex-shrink:0}
@@ -1010,10 +1015,27 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
           .join('') || '<p>Запусков пока нет</p>'
       );
     }
+    function manualTable(job) {
+      const columns = job.table_headers.length;
+      const rows = [];
+      for (let start = 0; start < job.fields.length; start += columns) {
+        const cells = job.fields.slice(start, start + columns).map((field, col) => {
+          const options = field.options.map((option, i) =>
+            `<option value="${i}">${esc(option)}</option>`).join('');
+          return `<td><select id="tableField${start + col}" aria-label="${esc(field.text)}">
+            <option value="">Выберите вариант</option>${options}</select></td>`;
+        }).join('');
+        rows.push(`<tr>${cells}</tr>`);
+      }
+      const headers = job.table_headers.map(text => `<th scope="col">${esc(text)}</th>`).join('');
+      return `<p>${esc(job.table_prompt)}</p><table class="manualTable">
+        <thead><tr>${headers}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+    }
     function manualDialog(x) {
       const job = x.manual;
+      const table = job.table_headers?.length > 0;
       let waitingImages = job.fields.filter(field=>field.images).length;
-      const fields = job.fields.map((field,i) => {
+      const fields = table ? manualTable(job) : job.fields.map((field,i) => {
         const input = field.kind === 'text'
           ? `<input class="authinput" id="manualText${i}" value="${esc(field.selected[0] || '')}" autocomplete="off" placeholder="Введите ответ">`
           : field.options.map((option,j)=>`<label class="opt"><input type="${field.kind}" name="field${i}" value="${j}" ${field.selected.includes(j)?'checked':''}><span>${esc(option)}</span></label>`).join('');
@@ -1031,9 +1053,14 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
         <div class="row"><button id="omit">Пропустить</button><button id="approve" class="primary" disabled>Подтвердить и отправить</button></div>`);
       m.onclose=()=>{api.control('no',x.ticket);m.onclose=null};
       $('omit').onclick=()=>decide('no');
-      const read=()=>job.fields.map((field,i)=>field.kind==='text'
-        ? $('manualText'+i).value.trim()
-        : [...m.querySelectorAll('input[name=field'+i+']:checked')].map(e=>Number(e.value)));
+      const read = () => job.fields.map((field, i) => {
+        if (table) {
+          const value = $('tableField' + i).value;
+          return value === '' ? [] : [Number(value)];
+        }
+        if (field.kind === 'text') return $('manualText' + i).value.trim();
+        return [...m.querySelectorAll('input[name=field' + i + ']:checked')].map(e => Number(e.value));
+      });
       const validate=()=>{const values=read();
         $('approve').disabled=waitingImages>0 || values.some(value=>!value.length || value===job.rejected);
       };

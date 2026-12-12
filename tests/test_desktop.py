@@ -412,3 +412,48 @@ def test_grouped_image_dropdowns_are_manual_only(count, monkeypatch):
     assert app.submit_answers.call_args.args[2] == {
         f"input_abc_{i}_1": "x" if i % 2 else "y" for i in range(1, count + 1)
     }
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@responses.activate
+def test_table_dropdowns_keep_per_cell_options(complete):
+    headers = ["Column A", "Column B", "Column C", "Column D"]
+    table = "<table><tr>" + "".join(f"<td>{h}</td>" for h in headers) + "</tr>"
+    expected = {}
+    for row in range(3):
+        table += "<tr>"
+        for col in range(4):
+            field_id = f"input_abc_{2 + row * 4 + col}_1"
+            table += (
+                f'<td><div class="wrapper-problem-response"><select id="{field_id}">'
+                '<option value="default">Choose</option>'
+                f'<option value="{row}-{col}-a">A{row}</option>'
+                f'<option value="{row}-{col}-b">B{row}</option></select></div></td>'
+            )
+            expected[field_id] = f"{row}-{col}-b"
+        table += "</tr>"
+    register_page(wrapper("<p>Match the categories</p>" + table + "</table>"))
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(12, 12))
+    resolver = Mock()
+    resolver.resolve.side_effect = AssertionError("manual-only table")
+    service = object.__new__(Service)
+
+    def wait(kind, payload):
+        app.submit_answers.assert_not_called()
+        assert kind == "manual"
+        assert payload["table_headers"] == headers
+        assert payload["table_prompt"] == "Match the categories"
+        assert [f["options"][1] for f in payload["fields"]] == [
+            f"B{row}" for row in range(3) for _ in headers
+        ]
+        return [[1]] * (12 if complete else 11)
+
+    service._wait_for_review = wait
+    result = PolyVSPTestRunner(app, resolver, submit=True, manual=service._manual).run(URL)
+    if complete:
+        assert result.attempts == 1
+        assert app.submit_answers.call_args.args[2] == expected
+    else:
+        assert result.attempts == 0
+        app.submit_answers.assert_not_called()

@@ -57,6 +57,8 @@ class ProblemRunResult:
     questions: list[Question] = field(default_factory=list, repr=False)
     rejected_fill: str | None = field(default=None, repr=False)
     manual_only: bool = False
+    table_headers: list[str] = field(default_factory=list)
+    table_prompt: str = ''
     resolutions: list[Resolution] = field(default_factory=list)
     score: float | None = None
     total: float | None = None
@@ -166,6 +168,32 @@ def is_full(wrapper: Tag) -> bool:
     return score is not None and total is not None and total > 0 and score >= total
 
 
+def dropdown_table_headers(questions: list[Question], inner: BeautifulSoup) -> list[str]:
+    """Recognize a rectangular table with one OpenEdu dropdown per body cell."""
+    if not questions or not all(isinstance(q, SelectQuestion) for q in questions):
+        return []
+    expected_ids = [q.id for q in questions]
+    for table in inner.select('.problem table'):
+        if [select.get('id') for select in table.select('select')] != expected_ids:
+            continue
+        rows = [row.find_all(['td', 'th'], recursive=False) for row in table.select('tr')]
+        if len(rows) < 2 or not rows[0]:
+            continue
+        columns = len(rows[0])
+        if any(len(row) != columns for row in rows):
+            continue
+        if any(cell.has_attr('rowspan') or cell.has_attr('colspan') for row in rows for cell in row):
+            continue
+        if any(cell.select_one('select') for cell in rows[0]):
+            continue
+        if any(len(cell.select('select')) != 1 for row in rows[1:] for cell in row):
+            continue
+        headers = [cell.get_text(' ', strip=True) for cell in rows[0]]
+        if all(headers):
+            return headers
+    return []
+
+
 def load_wrappers(app: OpenEdu, report: TestRunReport) -> list[Tag]:
     course, seq, target = parse_test_url(report.url)
     sequence = app._api.get_sequential_block(course, seq)
@@ -255,6 +283,21 @@ class PolyVSPTestRunner:
                 return result
             if len({q.id for q in questions}) != len(questions):
                 result.reason = 'Duplicate answer field'
+                return result
+            headers = dropdown_table_headers(questions, inner) if not images else []
+            if headers:
+                if any(extract_quest_id(q.id) != block.block_id for q in questions):
+                    result.reason = 'Поля ответа не принадлежат этому заданию.'
+                    return result
+                result.manual_only = True
+                result.table_headers = headers
+                result.table_prompt = questions[0].text
+                result.reason = 'Заполните таблицу в окне ручной проверки.'
+                for i, question in enumerate(questions):
+                    row, col = divmod(i, len(headers))
+                    label = f'Строка {row + 1} · {headers[col]}'
+                    result.questions.append(question.model_copy(update={'text': label}))
+                    result.resolutions.append(Resolution(question=label, source='Ручная проверка'))
                 return result
             if images:
                 grouped = len(questions) > 1
