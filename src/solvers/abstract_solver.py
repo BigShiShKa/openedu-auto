@@ -13,6 +13,7 @@ from src.openedu.questions.select import SelectQuestion
 
 
 class AbstractSolver(ABC):
+    review_only = False
     def solve(self, question: Question) -> tuple[str, str | list[str]]:
         if isinstance(question, ChoiceQuestion):
             return self.solve_choice(question)

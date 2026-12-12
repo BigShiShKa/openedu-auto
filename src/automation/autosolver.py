@@ -1,7 +1,7 @@
 import logging
 import traceback
 
-from errors import WrongAnswer, UnsupportedProblemType
+from errors import WrongAnswer, UnsupportedProblemType, NoSolutionFoundError
 from src.openedu.ids import CourseID, ProblemBlockID
 from src.openedu.questions.match.freematch import FreeMatchQuestion
 from src.openedu.questions.question import Question
@@ -14,6 +14,8 @@ class OpenEduAutoSolver(OpenEduProcessor):
     require_incomplete = True
 
     def process_problem(self, course_id: CourseID, problem: list[Question], *, process_solved=False):
+        if self.solver.review_only:
+            raise NoSolutionFoundError('Reference solvers cannot submit answers; use the POLYVSP self-check menu')
         answers = {}
         input_id = None
         for question in problem:

@@ -35,5 +35,6 @@ def protected_tokens(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Disallow fuzzy matches that change numeric facts or negation markers."""
     value = normalize(text)
     numbers = tuple(re.findall(r'\d+(?:[.,]\d+)?', value))
+    units = tuple(re.findall(r'\b(?:км|см|мм|м|кг|мг|г|мл|л|вт|квт|гц|мгц|сек|мин|час|м²|м³)\b', value))
     negations = tuple(re.findall(r'\b(?:не|ни|нет|кроме|исключая|not|never|except|without)\b', value))
-    return numbers, negations
+    return numbers + units, negations

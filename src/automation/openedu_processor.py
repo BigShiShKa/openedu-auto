@@ -24,6 +24,8 @@ class OpenEduProcessor(ABC):
 
     def __init__(self, solver: AbstractSolver, describer: ImageDescriber):
         self.solver = solver
+        if solver.review_only:
+            self.mark_completion = False
         self.cache_context = CacheContext([lambda: self.app.save()])
         self.describer = describer
         self.app = OpenEdu(self.describer)

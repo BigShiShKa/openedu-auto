@@ -1,6 +1,7 @@
 import re
 
 from bs4 import Tag
+from pydantic import Field
 
 from errors import NoSolutionFoundError
 from src.openedu.questions.question import Question
@@ -13,6 +14,8 @@ class ChoiceQuestion(Question):
     text: str
     options: list[str]
     ids: list[str]
+    # Excluded from serialized legacy solutions and fixture snapshots.
+    multiple: bool | None = Field(default=None, exclude=True)
 
     def query(self):
         return (f"{self.text}\n"
@@ -52,7 +55,8 @@ class ChoiceQuestion(Question):
                     quest_id, choice_id = extract_choice_from_id(ids[0])
 
                     return ChoiceQuestion(id=quest_id, text='\n'.join(lines), options=qs, ids=ids,
-                                          correct_answer=correct_answer)
+                                          correct_answer=correct_answer,
+                                          multiple=bool(child.select('input[type=checkbox]')))
         raise Exception("Parsing failed")
 
 def plural_choice(answer: list, ids: list[str], options: list[str]) -> tuple[str, list[str]]:

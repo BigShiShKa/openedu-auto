@@ -31,6 +31,7 @@ class LLMSolver(AbstractSolver, ABC):
     _cache: dict
 
     def __init__(self):
+        self.request_count = 0
         self._cache = self.load_cache()
 
     def cache_get(self, key: str):
@@ -54,6 +55,7 @@ class LLMSolver(AbstractSolver, ABC):
             if delta < self.interval_sec:
                 time.sleep(self.interval_sec - delta)
             self.last_described = time.monotonic()
+            self.request_count += 1
             raw_result = self.make_gpt_request(query, sysprompt=sysprompt, _json=_json)
             result = raw_result
             if not _json:

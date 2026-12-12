@@ -7,6 +7,7 @@ from src.automation.autosolver import OpenEduAutoSolver
 from src.ui.actions import solve_with_llm, solve_with_file, save_answers
 from src.ui.cli_tools import parse_only_presudosolve
 from src.ui.solver_utils import pick_solver_from_config
+from src.ui.polyvsp import polyvsp_menu
 from tests.fakes import DummyDescriber, DummySolver
 
 
@@ -17,6 +18,7 @@ def menu_iteration(app: OpenEduAutoSolver):
     print("4. Сбросить куки")
     print("5. Сбросить кеш")
     print("6. По ссылке")
+    print("7. POLYVSP: справочник и самопроверка")
     cmd = input("Ввод: ")
     if cmd == "1":
         solve_with_llm(app)
@@ -41,6 +43,9 @@ def menu_iteration(app: OpenEduAutoSolver):
         app = OpenEduAutoSolver(solver, describer)
         url = input("Ссылка: ")
         app.solve_by_url(url)
+        return True
+    elif cmd == '7':
+        polyvsp_menu()
         return True
     elif cmd == '-1':
         solver = DummySolver()

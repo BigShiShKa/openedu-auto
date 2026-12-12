@@ -53,6 +53,7 @@ def test_failed_problem_is_not_marked_complete():
     app.app.is_block_solved.return_value = False
     app.app.submit_answers.return_value = (0, 1)
     app.solver = Mock()
+    app.solver.review_only = False
     app.solver.solve.return_value = ('input_abc_1_1', 'a')
     with pytest.raises(WrongAnswer):
         app.process_problem(CourseID('org', 'course', 'run'), [FillQuestion(id='input_abc_1_1', text='Q')])
