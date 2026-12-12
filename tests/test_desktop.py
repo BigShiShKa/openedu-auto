@@ -144,3 +144,107 @@ def test_boot_will_not_reimport_cli_after_session_expires(tmp_path, monkeypatch)
     s._action("boot", {})
     s._action("boot", {})
     assert s._connect.call_count == 1
+
+
+def test_dialog_trainer_is_distinct_from_reading_and_ungraded_material():
+    app = app_for_test()
+    cid = course_id(URL)
+    app._api.course_info = Mock(
+        return_value=Course(
+            id=cid, name="Course", chapters=[Chapter(name="Topic", sequentials=[SEQ])]
+        )
+    )
+    titles = [
+        'Диалоговый онлайн-тренажер "Беседа с А.А. Брусиловым"',
+        'Лонгрид к онлайн-тренажеру "Беседа с А.А. Брусиловым"',
+        "Лекция",
+        "Практическое задание",
+        "Диалоговый онлайн‑тренажёр",
+    ]
+    items = [
+        {
+            "id": VERT + str(i),
+            "page_title": title,
+            "type": "other",
+            "graded": i == 3,
+            "complete": True,
+        }
+        for i, title in enumerate(titles)
+    ]
+    app._api.get_sequential_block = Mock(
+        return_value={
+            "items": items,
+            "is_proctored": False,
+            "gated_content": {"prereq_id": None},
+        }
+    )
+    tests = discover(app, cid)["tests"]
+    assert [t["title"] for t in tests] == [titles[0], titles[3], titles[4]]
+    assert [t["trainer"] for t in tests] == [True, False, True]
+    assert not any(t.get("done") for t in tests)
+
+
+def test_trainers_cannot_enter_automatic_queue(monkeypatch, tmp_path):
+    from src import config
+    from src.desktop.service import Notice, Service
+
+    monkeypatch.setattr(config, "userdata_dir", str(tmp_path))
+    s = Service()
+    c = {
+        "id": COURSE,
+        "tests": [{"url": URL, "trainer": True, "title": "Онлайн-тренажёр"}],
+    }
+    session = Mock()
+    with pytest.raises(Notice):
+        s._queue(c, {"urls": [URL], "mode": "auto"}, session)
+    session.load.assert_not_called()
+
+
+def test_windowed_output_accepts_cyrillic(monkeypatch):
+    import sys
+
+    from desktop import prepare_output
+
+    with monkeypatch.context() as ctx:
+        ctx.setattr(sys, "stdout", None)
+        ctx.setattr(sys, "stderr", None)
+        prepare_output()
+        try:
+            print("База История России • 536 записей")
+            print("Подготовка ответа", file=sys.stderr)
+        finally:
+            sys.stdout.close()
+            sys.stderr.close()
+
+
+def test_invalid_base_and_unrelated_value_errors_are_distinct(monkeypatch, tmp_path):
+    from src import config
+    from src.desktop.service import Bridge, Service
+
+    monkeypatch.setattr(config, "userdata_dir", str(tmp_path))
+    s = Service()
+    s.user = "test"
+    s.state = {"courses": []}
+    b = Bridge(s)
+    assert "POLYVSP" in b.call("lookup", {"base": "http://example.org"})["error"]
+    s._action = Mock(side_effect=ValueError("private"))
+    error = b.call("run", {})["error"]
+    assert "POLYVSP" not in error and "private" not in error
+
+
+def test_open_only_registered_trainer(monkeypatch, tmp_path):
+    from src import config
+    from src.desktop.service import Notice, Service
+
+    monkeypatch.setattr(config, "userdata_dir", str(tmp_path))
+    launch = Mock(return_value=True)
+    monkeypatch.setattr("webbrowser.open_new_tab", launch)
+    s = Service()
+    s.user = "test"
+    s.state = {"courses": [{"id": COURSE, "tests": [{"url": URL, "trainer": True}]}]}
+    for bad in [URL + "abc", URL.replace("apps.openedu.ru", "evil.org")]:
+        with pytest.raises(Notice):
+            s._action("open_trainer", {"id": COURSE, "url": bad})
+    launch.assert_not_called()
+    s._action("open_trainer", {"id": COURSE, "url": URL})
+    launch.assert_called_once_with(URL)

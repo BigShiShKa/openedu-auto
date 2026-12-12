@@ -755,15 +755,16 @@
         state.courses
           .map((c, i) => {
             if (!(c.name + ' ' + c.org).toLowerCase().includes(q.trim().toLowerCase())) return '';
-            let done = c.tests.filter((t) => t.done).length;
-            return `<button class="course" style="--c:${['#84d6b2', '#bea3f6', '#8cbbff', '#e7ba77'][i % 4]}" onclick="openCourse(${i})"><div class="row"><span class="sign">${esc(c.name[0])}</span><small>${esc(c.org)}</small><span class="spacer"></span>↗</div><strong>${esc(c.name)}</strong><small>${esc(c.id.split('+')[2])}</small><div class="row"><small>Подтверждён полный балл</small><span>${done} из ${c.tests.length}</span></div><div class="track"><div style="width:${(100 * done) / (c.tests.length || 1)}%"></div></div></button>`;
+            let automatic = c.tests.filter((t) => !t.trainer);
+            let done = automatic.filter((t) => t.done).length;
+            return `<button class="course" style="--c:${['#84d6b2', '#bea3f6', '#8cbbff', '#e7ba77'][i % 4]}" onclick="openCourse(${i})"><div class="row"><span class="sign">${esc(c.name[0])}</span><small>${esc(c.org)}</small><span class="spacer"></span>↗</div><strong>${esc(c.name)}</strong><small>${esc(c.id.split('+')[2])}</small><div class="row"><small>Тесты на полный балл</small><span>${done} из ${automatic.length}</span></div><div class="track"><div style="width:${(100 * done) / (automatic.length || 1)}%"></div></div></button>`;
           })
           .join('') || '<p>Курсы не найдены. Добавьте курс по ссылке из раздела обучения OpenEdu.</p>';
     }
     function add(manual) {
       modal(
-        manual ? 'Добавить тест' : 'Добавить курс',
-        `<p>${manual ? 'Скопируйте полную ссылку на тест из открытого курса.' : 'Перейдите в обучение на OpenEdu и скопируйте адрес со строкой course-v1.'}</p><input class="gap" id="url" type="url" placeholder="https://apps.openedu.ru/learning/course/…"><button class="wide primary" onclick="scan(${manual},$('url').value)">${manual ? 'Добавить тест' : 'Найти тесты'}</button>`,
+        manual ? 'Добавить задание' : 'Добавить курс',
+        `<p>${manual ? 'Скопируйте полную ссылку на задание из открытого курса.' : 'Перейдите в обучение на OpenEdu и скопируйте адрес со строкой course-v1.'}</p><input class="gap" id="url" type="url" placeholder="https://apps.openedu.ru/learning/course/…"><button class="wide primary" onclick="scan(${manual},$('url').value)">${manual ? 'Добавить задание' : 'Найти тесты'}</button>`,
       );
       $('url').focus();
     }
@@ -792,8 +793,8 @@
       }
       $('crumb').textContent = 'Курсы　/　' + current.name;
       v.innerHTML = `<div class="row"><button class="quiet" onclick="go(0)">← Все курсы</button><button class="quiet" onclick="removeCourse()">Убрать из списка</button></div>
-<h1 class="gap">${esc(current.name)}</h1><div class="row"><small>Тестов · ${current.tests.length}　Недоступных разделов · ${current.skipped}</small><div><button onclick="scan(false,'https://apps.openedu.ru/learning/course/course-v1:${current.id}')">Обновить</button> <button onclick="add(true)">＋ Добавить тест</button></div></div>
-<div class="row gap"><label><input id="all" type="checkbox" onchange="bulk(this.checked)">Выбрать доступные</label><select id="flt" onchange="filter=+this.value;renderTests()"><option value="0">Все тесты</option><option value="1">Без полного балла</option><option value="2">Выбранные</option></select></div>
+<h1 class="gap">${esc(current.name)}</h1><div class="row"><small>Тестов · ${current.tests.filter(t=>!t.trainer).length}　Тренажёров · ${current.tests.filter(t=>t.trainer).length}　Недоступных разделов · ${current.skipped}</small><div><button onclick="scan(false,'https://apps.openedu.ru/learning/course/course-v1:${current.id}')">Обновить</button> <button onclick="add(true)">＋ Добавить задание</button></div></div>
+<div class="row gap"><label><input id="all" type="checkbox" onchange="bulk(this.checked)">Выбрать доступные тесты</label><select id="flt" onchange="filter=+this.value;renderTests()"><option value="0">Все задания</option><option value="3">Тренажёры</option><option value="1">Без полного балла</option><option value="2">Выбранные</option></select></div>
 <div id="list" class="panel"></div><div class="bar"><strong id="sel"></strong><span class="spacer"></span><button class="quiet" onclick="chosen.clear();renderTests()">Снять выбор</button><button id="next" class="primary" onclick="setup()">Настроить задачу　→</button></div>`;
       $('flt').value = filter;
       renderTests();
@@ -808,11 +809,14 @@
       m.close();
       if (await call('remove', { id: current.id })) go(0);
     }
+    async function openTrainer(i) {
+      await call('open_trainer', { id: current.id, url: current.tests[i].url });
+    }
     function bulk(on) {
       chosen.clear();
       if (on)
         current.tests.forEach((t, i) => {
-          if (!t.done) chosen.add(i);
+          if (!t.trainer && !t.done) chosen.add(i);
         });
       renderTests();
     }
@@ -821,14 +825,17 @@
       $('list').innerHTML =
         ts
           .map((t, i) =>
-            (filter === 1 && t.done) || (filter === 2 && !chosen.has(i))
+            (filter === 1 && (t.done || t.trainer)) || (filter === 2 && !chosen.has(i)) || (filter===3 && !t.trainer)
               ? ''
+              : t.trainer
+                ? `<div class="item row trainer"><div class="spacer"><small class="green">Тренажёр · самостоятельное прохождение</small><strong>${esc(t.title)}</strong><small>${esc(t.chapter)}</small></div><button onclick="openTrainer(${i})">Открыть в OpenEdu ↗</button></div>`
               : `<label><input type="checkbox" ${chosen.has(i) ? 'checked' : ''} onchange="this.checked?chosen.add(${i}):chosen.delete(${i});renderTests()"><span>${esc(t.title)}<small>${esc(t.chapter)}</small></span><small class="${t.done ? 'green' : ''}">${t.done ? '✓ Полный балл' : t.manual ? 'Вручную' : t.visited ? 'Просмотрено' : 'Без проверки'}</small></label>`,
           )
-          .join('') || '<p class="item">Нет тестов в этом списке</p>';
+          .join('') || '<p class="item">Нет заданий в этом списке</p>';
       $('sel').textContent = 'Выбрано тестов · ' + chosen.size;
       $('next').disabled = !chosen.size;
-      $('all').checked = chosen.size > 0 && ts.every((t, i) => t.done || chosen.has(i));
+      $('all').disabled = filter===3 || !ts.some(t=>!t.trainer && !t.done);
+      $('all').checked = chosen.size > 0 && ts.every((t, i) => t.trainer || t.done || chosen.has(i));
       $('all').indeterminate = chosen.size > 0 && !$('all').checked;
     }
     function toggle() {
@@ -979,7 +986,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       if (!user) return;
       v.innerHTML =
         '<h1>Результаты</h1><button class="gap" onclick="openCourse()">← К тестам</button>' +
-        (r ? reports(r.value) : '<p>Операция прервана. Проверьте историю и текущие баллы OpenEdu.</p>');
+        (r ? reports(r.value) : '<p class="danger">' + esc($('notice').textContent || 'Проверка прервана.') + '</p><p>Перед повторной отправкой проверьте историю и баллы в OpenEdu.</p>');
     }
     function decide(cmd) {
       m.onclose = null;

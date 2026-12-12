@@ -6,7 +6,16 @@ import time
 from pathlib import Path
 
 
+def prepare_output():
+    """Initialize windowed streams before WebView picks a legacy Windows codec."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
+
 def main():
+    prepare_output()
     root = Path(__file__).resolve().parent
     if getattr(sys, "frozen", False):
         exe = Path(sys.executable).resolve().parent
@@ -40,6 +49,23 @@ def main():
     service = Service()
     bridge = Bridge(service)
     smoke = "--smoke" in sys.argv
+    check_preview = smoke and "--preview-check" in sys.argv
+    if check_preview:
+        import requests
+
+        original_send = requests.Session.send
+
+        def read_only(self, request, **kwargs):
+            if (
+                request.method != "GET"
+                and request.url != "https://courses.openedu.ru/login_refresh"
+            ):
+                raise RuntimeError("Read-only verification")
+            return original_send(self, request, **kwargs)
+
+        requests.Session.send = read_only
+        service._save = lambda: None
+        service._clear = lambda: None
     html = (Path(__file__).resolve().parent / "src/desktop/index.html").read_text(
         encoding="utf-8"
     )
@@ -73,9 +99,25 @@ def main():
                 document.querySelector('.course').click();
                 const box=document.querySelector('#list input');
                 if(box){box.click(); document.querySelector('#next').click();}
-                document.body.dataset.checked=String(document.querySelectorAll('#list input').length)+'/'+document.querySelectorAll('input[name=mode]').length;
+                document.body.dataset.checked=String(document.querySelectorAll('#list input').length)+'/'+document.querySelectorAll('input[name=mode]').length+'/'+document.querySelectorAll('#list .trainer button').length;
                 m.close();go(0)
             }""")
+            if check_preview:
+                window.evaluate_js("""if (user && state.courses.some(c=>c.tests.some(t=>t.done&&!t.trainer))){
+                    openCourse(state.courses.findIndex(c=>c.tests.some(t=>t.done&&!t.trainer)));
+                    let i=current.tests.findIndex(t=>t.done&&!t.trainer);
+                    if(i>=0){chosen.add(i);renderTests();setup();$('codex').checked=false;$('preview').checked=true;$('start').click()}
+                }""")
+                for _ in range(120):
+                    time.sleep(0.5)
+                    if window.evaluate_js("!busy"):
+                        break
+                summary = window.evaluate_js(
+                    "JSON.stringify([$('notice').textContent,document.querySelectorAll('article details details').length])"
+                )
+                (service.root / "preview-check.txt").write_text(
+                    str(summary), encoding="utf8"
+                )
             state = window.evaluate_js(
                 "JSON.stringify([document.body.dataset.ready,document.body.dataset.checked,document.querySelectorAll('.course').length,!!document.querySelector('#pass'),document.querySelectorAll('aside button').length])"
             )

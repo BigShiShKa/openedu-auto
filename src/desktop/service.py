@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+import webbrowser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -64,6 +65,17 @@ def selected_urls(cid, urls):
     return list(result.values())
 
 
+def is_trainer(title):
+    # The course marks both the reading and the actual activity as ungraded HTML.
+    return bool(
+        re.match(
+            r"^\s*(?:\d+[.)]?\s*)?(?:диалоговый\s+)?(?:онлайн[\s‐‑–—-]*)?тренаж[её]р\b",
+            title,
+            re.IGNORECASE,
+        )
+    )
+
+
 def discover(app, cid, update=lambda _: None):
     course = app._api.course_info(cid)
     tests = {}
@@ -82,14 +94,8 @@ def discover(app, cid, update=lambda _: None):
                     skipped += 1
                     continue
                 for item in app.parser.parse_sequential_block_(data):
-                    if item.type != "problem" and not (
-                        item.graded
-                        and re.search(
-                            "тест|экзамен|контрольн|quiz|exam",
-                            item.title,
-                            re.IGNORECASE,
-                        )
-                    ):
+                    trainer = is_trainer(item.title)
+                    if item.type != "problem" and not item.graded and not trainer:
                         continue
                     url = f"https://apps.openedu.ru/learning/course/course-v1:{cid}/{seq}/{item.id}"
                     selected_urls(cid, [url])
@@ -98,6 +104,7 @@ def discover(app, cid, update=lambda _: None):
                         "title": item.title,
                         "chapter": chapter.name,
                         "visited": item.complete,
+                        "trainer": trainer,
                     }
             except (RequestException, GenericOpenEduError, KeyError, ValueError):
                 skipped += 1
@@ -240,7 +247,11 @@ class Service:
 
     def _queue(self, c, params, session):
         urls = selected_urls(c["id"], params["urls"])
-        tests = {t["url"]: t for t in c["tests"]}
+        tests = {
+            t["url"]: t
+            for t in c["tests"]
+            if not t.get("trainer") and not is_trainer(t["title"])
+        }
         mode = params["mode"]
         if (
             not urls
@@ -360,12 +371,20 @@ class Service:
             if c:
                 old = {t["url"]: t for t in c["tests"]}
                 for t in new["tests"]:
-                    t["done"] = old.pop(t["url"], {}).get("done", False)
+                    previous = old.pop(t["url"], {})
+                    t["done"] = not t["trainer"] and previous.get("done", False)
                 new["tests"].extend(t for t in old.values() if t.get("manual"))
                 courses[courses.index(c)] = new
             else:
                 courses.append(new)
             return new["id"]
+        if action == "open_trainer" and c:
+            url = selected_urls(c["id"], [p["url"]])[0]
+            if not any(t["url"] == url and t.get("trainer") for t in c["tests"]):
+                raise Notice("Тренажёр не найден в выбранном курсе.")
+            if not webbrowser.open_new_tab(url):
+                raise Notice("Не удалось открыть браузер.")
+            return
         if action == "manual" and c:
             url = selected_urls(c["id"], [p["url"]])[0]
             if any(t["url"].split("/")[-1] == url.split("/")[-1] for t in c["tests"]):
@@ -393,6 +412,7 @@ class Service:
                     "title": item.title,
                     "chapter": "Добавлено вручную",
                     "manual": True,
+                    "trainer": is_trainer(item.title),
                 }
             )
             return
@@ -405,7 +425,12 @@ class Service:
                 return [d.model_dump() for d in session.repository.catalog()]
             finally:
                 session.client.close()
-        base = validate_source_url(p["base"].strip())
+        try:
+            base = validate_source_url(p["base"].strip())
+        except ValueError:
+            raise Notice(
+                "Укажите ссылку на дисциплину POLYVSP, например https://polyvsp.ru/istrus2/"
+            ) from None
         settings = config.get_polyvsp_settings().model_copy(
             update={
                 "course_url": base,
@@ -495,12 +520,20 @@ class Bridge:
             result["error"] = (
                 "Проверьте сеть и доступ к курсу. Перед повтором сверьте баллы в OpenEdu."
             )
-        except (PolyVSPError, ValueError):
+        except PolyVSPError:
             result["error"] = (
-                "Проверьте ссылку и доступность базы POLYVSP."
-                if action != "login"
-                else "Не удалось выполнить вход. Проверьте способ авторизации."
+                "Не удалось загрузить базу POLYVSP. Проверьте дисциплину и подключение."
             )
+        except UnicodeError:
+            result["error"] = (
+                "Ошибка кодировки текста. Перезапустите актуальную версию приложения."
+            )
+        except ValueError:
+            result["error"] = {
+                "login": "Не удалось выполнить вход. Проверьте способ авторизации.",
+                "run": "Не удалось обработать данные задания. Проверьте историю перед повтором.",
+                "scan": "Не удалось прочитать структуру курса OpenEdu.",
+            }.get(action, "Не удалось обработать данные. Проверьте параметры операции.")
         except Exception as e:  # noqa: BLE001 - redact exceptions at UI boundary
             result["error"] = (
                 f"Операция прервана ({type(e).__name__}). Проверьте подключение и состояние аккаунта."
