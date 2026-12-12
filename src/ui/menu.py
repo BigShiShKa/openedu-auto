@@ -1,13 +1,15 @@
 import os
+from getpass import getpass
 
 from errors import Unauthorized
 from src import config
 from src.auth_providers.urfu import login_urfu
 from src.automation.autosolver import OpenEduAutoSolver
-from src.ui.actions import solve_with_llm, solve_with_file, save_answers
+from src.ui.actions import save_answers, solve_with_file, solve_with_llm
 from src.ui.cli_tools import parse_only_presudosolve
-from src.ui.solver_utils import pick_solver_from_config
 from src.ui.polyvsp import polyvsp_menu
+from src.ui.polyvsp_auto import prompt_polyvsp_url
+from src.ui.solver_utils import pick_solver_from_config
 from tests.fakes import DummyDescriber, DummySolver
 
 
@@ -19,6 +21,7 @@ def menu_iteration(app: OpenEduAutoSolver):
     print("5. Сбросить кеш")
     print("6. По ссылке")
     print("7. POLYVSP: справочник и самопроверка")
+    print("8. POLYVSP: тест по ссылке")
     cmd = input("Ввод: ")
     if cmd == "1":
         solve_with_llm(app)
@@ -47,6 +50,9 @@ def menu_iteration(app: OpenEduAutoSolver):
     elif cmd == '7':
         polyvsp_menu()
         return True
+    elif cmd == '8':
+        prompt_polyvsp_url(app.app)
+        return True
     elif cmd == '-1':
         solver = DummySolver()
         describer = DummyDescriber()
@@ -60,8 +66,8 @@ def choose_login_method():
     method = None
     while method is None:
         print("Выберите метод авторизации")
-        print("1. Парооль Openedu")
-        print("2. Парооль Urfu")
+        print("1. Пароль OpenEdu")
+        print("2. Пароль УрФУ")
         m = input("Выбор: ")
         if m in {"1", "2"}:
             method = int(m)
@@ -74,7 +80,7 @@ def require_login(empty_app: OpenEduAutoSolver):
         login_method = choose_login_method()
         print("Нужно ввести данные формы, чтобы авторизоваться")
         username = input("Имя пользователя: ").strip()
-        password = input("Пароль: ").strip()
+        password = getpass("Пароль (скрытый ввод): ")
 
         if login_method == "openedu":
             status = empty_app.app.login(username, password)

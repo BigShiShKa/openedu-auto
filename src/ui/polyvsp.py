@@ -145,14 +145,14 @@ def polyvsp_menu() -> None:
     # never consults this flag and never receives a reference solver.
     config.set_config('polyvsp-enabled', True)
     session = ReferenceSession(settings.model_copy(update={'enabled': True}))
-    print('POLYVSP: справочник и самопроверка. Ответы в OpenEdu не отправляются.')
+    print('POLYVSP: поиск и самопроверка без отправки. Отдельный запуск теста по ссылке — пункт 11.')
     try:
         while True:
             print(f'\nДисциплина: {session.settings.course_url}; резерв LLM: {session.settings.fallback_llm}')
             print('1. Каталог / выбор дисциплины\n2. Ввести URL дисциплины\n3. Найти ответ\n'
                   '4. Самопроверка\n5. Обновить базу\n6. Статистика\n7. Очистить кэш дисциплины\n'
                   '8. Включить / выключить резерв LLM\n9. Самопроверка локального HTML OpenEdu\n'
-                  '10. Очистить весь кэш POLYVSP\n0. Назад')
+                  '10. Очистить весь кэш POLYVSP\n11. Тест OpenEdu по ссылке\n0. Назад')
             command = input('Выбор: ').strip()
             try:
                 if command == '0':
@@ -194,6 +194,9 @@ def polyvsp_menu() -> None:
                 elif command == '10':
                     print(f'Удалено файлов кэша: {session.storage.clear_all()}')
                     session.data, session.solver = None, None
+                elif command == '11':
+                    from src.ui.polyvsp_auto import prompt_polyvsp_url
+                    prompt_polyvsp_url()
                 else:
                     print('Неизвестный пункт меню.')
             except (PolyVSPError, ConfigError, ValueError, OSError, UnsupportedProblemType) as error:
