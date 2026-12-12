@@ -35,9 +35,9 @@ Files: create `src/automation/polyvsp_test_runner.py`, `tests/test_polyvsp/test_
 
 Interfaces: `parse_test_url(url) -> tuple[CourseID, SequentialBlockID, VerticalBlockID]`; `PolyVSPTestRunner(app, session, submit=False).run(url) -> TestRunReport`.
 
-- [ ] Add failing tests for URL validation, preview/no writes, actual single/multiple/select/fill/table payloads, complete-only submission, unsupported continuation, completed/closed skip, selected vertical, duplicate wrappers, wrong scores, HTTP failure and proctored exclusion.
-- [ ] Implement per-wrapper parsing via existing parser, strict block/payload validation, fresh read and one-shot submission/report.
-- [ ] Run new and existing tests; inspect actual request counts and POST paths.
+- [x] Add failing tests for URL validation, preview/no writes, actual single/multiple/select/fill/table payloads, complete-only submission, unsupported continuation, completed/closed skip, selected vertical, duplicate wrappers, wrong scores, HTTP failure and proctored exclusion.
+- [x] Implement per-wrapper parsing via existing parser, strict block/payload validation, fresh read and one-shot submission/report.
+- [x] Run new and existing tests; inspect actual request counts and POST paths.
 
 ### Task 2: CLI and login integration
 
@@ -45,18 +45,22 @@ Files: create `src/ui/polyvsp_auto.py`; modify `main.py`, `src/ui/menu.py`; test
 
 Interfaces: `run_polyvsp_url(url, submit=False, llm_fallback=False) -> TestRunReport | None` with existing terminal login.
 
-- [ ] Tests: preview default, submit flag requires URL, standalone reference remains offline, explicit LLM opt-in, menu preview/submit mode, hidden password input.
-- [ ] Add `--polyvsp-url`, `--submit`, `--llm-fallback` and normal menu item 8, preserving existing options.
-- [ ] Reuse existing auth with getpass; print summary and prevent legacy solver selection from this entrypoint.
+- [x] Tests: preview default, submit flag requires URL, standalone reference remains offline, explicit LLM opt-in, menu preview/submit mode, hidden password input.
+- [x] Add `--polyvsp-url`, `--submit`, `--llm-fallback` and normal menu item 8, preserving existing options; add reference menu item 11.
+- [x] Reuse existing auth with getpass; print summary and prevent legacy solver selection from this entrypoint.
 
 ### Task 3: Verification and publishing
 
 Files: README, `docs/user/polyvsp.md`, report and validation logs.
 
-- [ ] Document exact commands for the user's link, preview vs submission, account requirements, unresolved handling and one-attempt behavior.
-- [ ] Run full pytest, scoped and full Ruff/mypy; report inherited findings separately.
-- [ ] Review changes and access/proctoring diff; commit logical units and push the existing feature branch.
+- [x] Document exact commands for the user's link, preview vs submission, account requirements, unresolved handling and one-attempt behavior.
+- [x] Run full pytest, scoped and full Ruff/mypy; report inherited findings separately.
+- [x] Review changes and access/proctoring diff; commit logical units and publish through the existing feature branch.
 
 ## Starting evidence
 
 Prior commit `a26868b`: 116 tests passed / 1 upstream xfailed. Full Ruff: 94 inherited findings; full mypy: 46 inherited errors. Reference workflow and cache are ready. No local OpenEdu cookie file was present when implementing the initial feature, so a real-account submission cannot be claimed without a subsequent authenticated run.
+
+## Completion record
+
+165 passed / 1 upstream xfailed. Scoped Ruff and mypy pass for 20 source files; full Ruff reports 88 inherited findings, full mypy the same 46 inherited errors. Reviewed and covered gated access, server errors with apparently valid scores, invalid numeric scores, and CLI preview/submit through real entrypoints with mock HTTP. Original `src/openedu/oed_parser.py`, auth providers, OpenEduAuth and LICENSE remain unchanged. Actual account submission is left to the user's authenticated local run; no real-account success is claimed.

@@ -1,6 +1,3 @@
-main.py:1:1: I001 [*] Import block is un-sorted or un-formatted
-main.py:13:1: LOG015 `debug()` call on root logger
-main.py:29:9: PLR1722 Use `sys.exit()` instead of `exit`
 src\automation\ans_saver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
 src\automation\ans_saver.py:33:17: LOG015 `error()` call on root logger
 src\automation\autosolver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
@@ -20,23 +17,21 @@ src\images\openai_describer.py:40:13: PLR1722 Use `sys.exit()` instead of `exit`
 src\log.py:25:9: LOG015 `debug()` call on root logger
 src\log.py:27:5: LOG015 `critical()` call on root logger
 src\openedu\api.py:1:1: I001 [*] Import block is un-sorted or un-formatted
-src\openedu\api.py:27:13: LOG015 `debug()` call on root logger
-src\openedu\api.py:68:23: TRY002 Create your own exception
-src\openedu\api.py:71:19: TRY002 Create your own exception
-src\openedu\api.py:81:13: LOG015 `debug()` call on root logger
-src\openedu\api.py:86:23: TRY002 Create your own exception
-src\openedu\api.py:93:17: LOG015 `debug()` call on root logger
-src\openedu\api.py:98:21: LOG015 `error()` call on root logger
-src\openedu\api.py:102:21: LOG015 `error()` call on root logger
-src\openedu\api.py:104:21: LOG015 `debug()` call on root logger
-src\openedu\api.py:106:21: LOG015 `error()` call on root logger
-src\openedu\api.py:111:9: LOG015 `info()` call on root logger
-src\openedu\api.py:116:19: TRY002 Create your own exception
-src\openedu\api.py:127:13: LOG015 `debug()` call on root logger
-src\openedu\api.py:139:17: LOG015 `warning()` call on root logger
-src\openedu\api.py:145:13: LOG015 `debug()` call on root logger
-src\openedu\api.py:162:13: LOG015 `critical()` call on root logger
-src\openedu\api.py:188:9: LOG015 `debug()` call on root logger
+src\openedu\api.py:29:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:84:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:89:23: TRY002 Create your own exception
+src\openedu\api.py:96:17: LOG015 `debug()` call on root logger
+src\openedu\api.py:101:21: LOG015 `error()` call on root logger
+src\openedu\api.py:105:21: LOG015 `error()` call on root logger
+src\openedu\api.py:107:21: LOG015 `debug()` call on root logger
+src\openedu\api.py:109:21: LOG015 `error()` call on root logger
+src\openedu\api.py:115:9: LOG015 `info()` call on root logger
+src\openedu\api.py:120:19: TRY002 Create your own exception
+src\openedu\api.py:138:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:153:17: LOG015 `warning()` call on root logger
+src\openedu\api.py:163:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:180:13: LOG015 `critical()` call on root logger
+src\openedu\api.py:206:9: LOG015 `debug()` call on root logger
 src\openedu\auth.py:1:1: I001 [*] Import block is un-sorted or un-formatted
 src\openedu\auth.py:86:17: LOG015 `debug()` call on root logger
 src\openedu\auth.py:97:13: LOG015 `debug()` call on root logger
@@ -91,6 +86,5 @@ src\ui\actions.py:1:1: I001 [*] Import block is un-sorted or un-formatted
 src\ui\actions.py:38:5: LOG015 `debug()` call on root logger
 src\ui\cli_tools.py:1:1: I001 [*] Import block is un-sorted or un-formatted
 src\ui\cli_tools.py:75:17: PLR1722 Use `sys.exit()` instead of `exit`
-src\ui\menu.py:1:1: I001 [*] Import block is un-sorted or un-formatted
-Found 94 errors.
-[*] 21 fixable with `--fix` (7 unsafe fixes available with `--fix --unsafe-fixes`).
+Found 88 errors.
+[*] 19 fixable with `--fix` (6 unsafe fixes available with `--fix --unsafe-fixes`).

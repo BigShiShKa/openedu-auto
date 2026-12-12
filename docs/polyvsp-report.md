@@ -22,6 +22,13 @@
 прохождения, а отправляющий обработчик отклоняет справочный результат.
 Контроль доступа и правила пропуска прокторинга не изменены.
 
+По последующему запросу пользователя добавлен отдельный обработчик URL:
+`python main.py --polyvsp-url URL` показывает подготовленные ответы,
+а `--submit` включает однократную отправку полностью разрешённых problem этой
+страницы. Доступен через пункт 11 справочника и пункт 8 основного меню.
+LLM для URL выключен до явного `--llm-fallback`. Настройки справочника и его
+защита от случайной отправки не меняются.
+
 ## Фактический источник
 
 Изучены публичные [страница дисциплины](https://polyvsp.ru/istrus2/),
@@ -57,6 +64,7 @@
 | `src/solvers/polyvsp_solver.py`, `src/solvers/fallback_solver.py` | Совместимые справочные решатели и ленивый резерв |
 | `src/config.py` | Типизированные параметры, значения по умолчанию и валидация |
 | `src/ui/polyvsp.py` | Новый справочный CLI и статистика сеанса |
+| `src/automation/polyvsp_test_runner.py`, `src/ui/polyvsp_auto.py` | Чтение одного теста по URL, проверка полного payload, просмотр/отправка и отчёт |
 | `src/ui/solver_utils.py`, `src/ui/menu.py`, `main.py` | Подключение решателей и отдельный запуск `--polyvsp` |
 | `src/openedu/questions/choice.py` | Определение checkbox/radio без изменения старых JSON-снимков |
 | `src/solvers/abstract_solver.py` | Флаг справочного режима; штатная ошибка неподдерживаемого типа |
@@ -66,6 +74,7 @@
 | `src/openedu/api.py` | Проверка результата до отметки; обновление HTML и invalidation после отправки |
 | `src/log.py` | Маскирование ключей/credential headers и ограничение debug SDK |
 | `tests/test_polyvsp/__init__.py`, `fixtures/course.html`, `test_provider.py`, `test_matching.py`, `test_resilience.py`, `test_workflow.py` | 62 новых тестовых случая провайдера и интеграции |
+| `tests/test_polyvsp/test_auto.py`, `test_auto_ui.py` | 49 тестовых случаев URL-запуска, mock HTTP-отправки, CLI и обработки ограничений/ошибок |
 | `tests/test_regressions.py` | 8 регрессий исправлений оригинала |
 | `requirements.txt`, `requirements-dev.txt`, `.gitignore` | RapidFuzz, закреплённые инструменты проверок и игнорирование локальных данных |
 | `README.md`, `docs/user/polyvsp.md` | Установка, конфигурация, использование и ограничения |
@@ -79,14 +88,21 @@
 
 | Проверка | Исходный master | Итог |
 |---|---|---|
-| `python -m pytest -q --disable-warnings` | 46 passed, 1 xfailed | **116 passed, 1 xfailed**, 122 предупреждения, 3.56 с |
-| `ruff check .` | 96 замечаний | **94 замечания**, код возврата 1 |
-| `python -m mypy` | 46 ошибок в 10 файлах | **Те же 46 ошибок в 10 файлах**, проверено 69 исходных файлов, код возврата 1 |
+| `python -m pytest -q --disable-warnings` | 46 passed, 1 xfailed | **165 passed, 1 xfailed**, 122 предупреждения, 4.28 с |
+| `ruff check .` | 96 замечаний | **88 замечаний**, код возврата 1 |
+| `python -m mypy` | 46 ошибок в 10 файлах | **Те же 46 ошибок в 10 файлах**, проверен 71 исходный файл, код возврата 1 |
 | Ruff на провайдере, новых решателях, UI и конфигурации | — | **Успешно**, код возврата 0 |
-| mypy на том же наборе с `--follow-imports=silent` | — | **Успешно**, 16 файлов, код возврата 0 |
-| `python main.py --help` | — | Флаг `--polyvsp` присутствует |
+| mypy на том же наборе с `--follow-imports=silent` | — | **Успешно**, 20 файлов, код возврата 0 |
+| `python main.py --help` | — | Присутствуют `--polyvsp`, `--polyvsp-url`, `--submit`, `--llm-fallback` |
 | Реальный CLI `--polyvsp` с подготовленным кэшем | — | Ответ `resolved`, 0 HTTP POLYVSP, вход в OpenEdu не выполнялся |
 | `git diff --check` | — | Успешно |
+
+Дополнительно проверены настоящие entrypoints `main.main()` и интерактивный выбор
+режима при mock HTTP OpenEdu: без `--submit` нет отправок, с явным флагом выполнен
+один problem_check и обработана оценка. Полные исходные баллы, ограничения попыток,
+gated/proctored sequence, неверные/некорректные оценки, ответ с error, 403,
+редирект отправки и неопределённый сетевой исход покрыты отдельными тестами.
+Реальная отправка с пользовательским аккаунтом не выполнялась.
 
 Логи: [pytest](validation/pytest.txt), [полный Ruff](validation/ruff.txt),
 [полный mypy](validation/mypy.txt), [Ruff интеграции](validation/ruff-polyvsp.txt),
@@ -106,8 +122,8 @@ redirects/robots/429/offline, ленивый резерв, реальные/cach
 Для отдельной проверки нового кода:
 
 ```powershell
-ruff check src/providers src/solvers/polyvsp_solver.py src/solvers/fallback_solver.py src/ui/polyvsp.py src/ui/solver_utils.py src/config.py
-python -m mypy src/providers src/solvers/polyvsp_solver.py src/solvers/fallback_solver.py src/ui/polyvsp.py src/ui/solver_utils.py src/config.py --follow-imports=silent
+ruff check src/providers src/solvers/polyvsp_solver.py src/solvers/fallback_solver.py src/ui/polyvsp.py src/ui/polyvsp_auto.py src/ui/solver_utils.py src/ui/menu.py src/config.py src/automation/polyvsp_test_runner.py main.py
+python -m mypy src/providers src/solvers/polyvsp_solver.py src/solvers/fallback_solver.py src/ui/polyvsp.py src/ui/polyvsp_auto.py src/ui/solver_utils.py src/ui/menu.py src/config.py src/automation/polyvsp_test_runner.py main.py --follow-imports=silent
 ```
 
 После пользовательской проверки исправлено предупреждение
@@ -143,7 +159,8 @@ HTML теперь перепроверяется, имеет срок жизни
   подписей строк и одна неизвестная ячейка на строку. Кроссворды POLYVSP не сопоставляются.
 - Каталог отдельно не кэшируется. Поиск по выбранной сохранённой дисциплине
   работает offline; свежая копия не требует HTTP, устаревшая используется при отказе обновления.
-- `review-only=false` отклоняется. Режима автоматической отправки POLYVSP-ответов нет.
+- `review-only=false` в конфигурации отклоняется; справочник остаётся без отправки.
+  Автоответ включается отдельно для одного URL через `--submit` или режим 2 в меню.
 - Платные LLM API и реальная авторизация/отправка в OpenEdu не проверялись;
   вместо этого использованы mock ответы и существующие функциональные тесты.
 
@@ -161,3 +178,9 @@ python -m venv .venv
 Выберите пункт 3/4 для поиска и самопроверки, 1/2 для смены дисциплины,
 5 для обновления. Перед включением резерва задайте ключ/модель/base URL;
 подробности и JSON-примеры находятся в [руководстве](user/polyvsp.md).
+
+Для автоответа в текущем справочном меню выберите 11 → вставьте ссылку на тест →
+2 (автоотправка) → n (без LLM). При отсутствии сохранённой сессии войдите в OpenEdu
+через терминал. В конце обновите страницу теста в браузере.
+Если хотя бы один вопрос в problem не разрешён, весь problem пропускается.
+После неполного балла или сетевой ошибки программа останавливается без повторной попытки.

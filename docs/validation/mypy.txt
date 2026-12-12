@@ -1,6 +1,3 @@
-src\auth_providers\urfu.py:20: error: Value of type "Tag | NavigableString | None" is not indexable  [index]
-src\auth_providers\urfu.py:20: error: Invalid index type "str" for "NavigableString"; expected type "SupportsIndex | slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None]"  [index]
-src\auth_providers\urfu.py:21: error: Argument 1 to "post" of "Session" has incompatible type "str | list[str] | Any"; expected "str | bytes"  [arg-type]
 src\openedu\questions\select.py:38: error: Value of type "Tag | None" is not indexable  [index]
 src\openedu\questions\select.py:40: error: Item "None" of "Tag | None" has no attribute "find_all"  [union-attr]
 src\openedu\questions\fill.py:27: error: Value of type "Tag | NavigableString | None" is not indexable  [index]
@@ -9,6 +6,9 @@ src\openedu\questions\fill.py:28: error: Value of type "Tag | NavigableString | 
 src\openedu\questions\fill.py:28: error: Invalid index type "str" for "NavigableString"; expected type "SupportsIndex | slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None]"  [index]
 src\openedu\questions\crossword.py:89: error: Item "None" of "Tag | None" has no attribute "select_one"  [union-attr]
 src\openedu\questions\crossword.py:90: error: Value of type "Tag | Any | None" is not indexable  [index]
+src\auth_providers\urfu.py:20: error: Value of type "Tag | NavigableString | None" is not indexable  [index]
+src\auth_providers\urfu.py:20: error: Invalid index type "str" for "NavigableString"; expected type "SupportsIndex | slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None]"  [index]
+src\auth_providers\urfu.py:21: error: Argument 1 to "post" of "Session" has incompatible type "str | list[str] | Any"; expected "str | bytes"  [arg-type]
 src\openedu\questions\choice.py:48: error: Argument 1 to "extract_choice_from_id" has incompatible type "str | list[str]"; expected "str"  [arg-type]
 src\openedu\questions\match\new_match.py:24: error: Item "list[str]" of "str | list[str]" has no attribute "replace"  [union-attr]
 src\openedu\questions\match\new_match.py:30: error: Item "None" of "Tag | None" has no attribute "find"  [union-attr]
@@ -44,4 +44,4 @@ src\openedu\oed_parser.py:76: error: Item "None" of "Tag | None" has no attribut
 src\openedu\oed_parser.py:77: error: Value of type "Tag | NavigableString | Any | None" is not indexable  [index]
 src\openedu\oed_parser.py:77: error: Invalid index type "str" for "NavigableString"; expected type "SupportsIndex | slice[SupportsIndex | None, SupportsIndex | None, SupportsIndex | None]"  [index]
 src\automation\openedu_processor.py:61: error: Argument 1 to "parse" of "BlockID" has incompatible type "str | list[str]"; expected "str"  [arg-type]
-Found 46 errors in 10 files (checked 69 source files)
+Found 46 errors in 10 files (checked 71 source files)
