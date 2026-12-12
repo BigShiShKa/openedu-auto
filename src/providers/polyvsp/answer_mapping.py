@@ -18,14 +18,14 @@ class _OptionNotFoundError(NoSolutionFoundError):
     """No option matches; unlike ambiguity, this permits format expansion."""
 
 
-def _unique_option(answer: str, options: list[str], *, list_semicolons: bool = False) -> str:
+def _unique_option(answer: str, options: list[str], *, list_punctuation: bool = False) -> str:
     indices = [i for i, opt in enumerate(options) if normalize(opt) == normalize(answer)]
-    if not indices and list_semicolons:
-        # POLYVSP's ;/ list separator consumes a terminal semicolon, while
-        # OpenEdu may retain it on each checkbox label. Require one candidate.
-        key = normalize(answer).rstrip(';').strip()
+    if not indices and list_punctuation:
+        # OpenEdu may punctuate radio and checkbox lists even when the
+        # source omits the final punctuation. Require one candidate.
+        key = normalize(answer).rstrip(';.').strip()
         if key:
-            indices = [i for i, opt in enumerate(options) if normalize(opt).rstrip(';').strip() == key]
+            indices = [i for i, opt in enumerate(options) if normalize(opt).rstrip(';.').strip() == key]
     if not indices:
         raise _OptionNotFoundError('Answer text is not present among the available options')
     if len(indices) != 1:
@@ -35,9 +35,16 @@ def _unique_option(answer: str, options: list[str], *, list_semicolons: bool = F
 
 def _choice_answers(question: ChoiceQuestion, record: Record) -> list[str]:
     answers: list[str] = []
-    for entry in record.answers:
+    for index, entry in enumerate(record.answers):
+        # Some rows repeat the selected positions after all checkbox texts.
+        # Only ignore a suffix that exactly confirms the already mapped labels.
+        if (question.multiple and index == len(record.answers) - 1 and len(answers) >= 2
+                and len(question.options) <= 9 and entry.isascii() and entry.isdigit()
+                and entry == ''.join(str(question.options.index(a) + 1) for a in answers)
+                and all(normalize(opt).rstrip(';.') != entry for opt in question.options)):
+            continue
         try:
-            answers.append(_unique_option(entry, question.options, list_semicolons=question.multiple is True))
+            answers.append(_unique_option(entry, question.options, list_punctuation=True))
         except _OptionNotFoundError:
             if question.multiple is not True or re.search(r'\b(?:https?://|www\.)', entry, flags=re.IGNORECASE):
                 raise
@@ -48,7 +55,7 @@ def _choice_answers(question: ChoiceQuestion, record: Record) -> list[str]:
             parts = re.split(r'(?<=[.!?])\s*/\s*(?=[A-ZА-ЯЁ])', entry)
             if len(parts) < 2:
                 raise
-            answers.extend(_unique_option(part, question.options, list_semicolons=True) for part in parts)
+            answers.extend(_unique_option(part, question.options, list_punctuation=True) for part in parts)
     return answers
 
 

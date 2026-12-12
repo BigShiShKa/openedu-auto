@@ -82,3 +82,15 @@ def test_vision_fallback_receives_images_and_still_previews_without_submission(m
     report = PolyVSPTestRunner(app_for_test(), VisionResolver()).run(URL)
     assert report.problems[0].status == 'preview'
     assert posts() == []
+
+
+@responses.activate
+def test_loading_spinner_is_not_exam_content_and_format_example_is_not_question():
+    content = ('<h3 class="problem-header">What year?</h3><p>Ответ запишите в формате: 1223</p>'
+               '<div class="wrapper-problem-response"><div class="equation">'
+               '<img class="loading" src="https://cdn2.openedu.ru/static/images/spinner.bc34f953403f.gif">'
+               '</div><input type="text" id="input_abc_2_1" value=""></div>')
+    register_page(wrapper(content))
+    report = PolyVSPTestRunner(app_for_test(), PolyVSPSolver(data([('What year?', '1922')]))).run(URL)
+    assert report.problems[0].answers == {'input_abc_2_1': '1922'}
+    assert len(responses.calls) == 2

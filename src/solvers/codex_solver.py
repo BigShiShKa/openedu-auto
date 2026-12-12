@@ -48,6 +48,32 @@ class Batch(BaseModel):
     items: list[CodexResponse]
 
 
+def _windows_codex() -> str | None:
+    """Discover the current Store installation even outside the desktop app."""
+    powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    command = ('[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; '
+               'Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation')
+    try:
+        result = subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-Command', command],
+                                capture_output=True, encoding='utf-8-sig', timeout=15, check=False)
+        root = Path(result.stdout.strip())
+        executable = root / 'app/resources/codex.exe'
+        if result.returncode == 0 and root.is_absolute() and executable.is_file():
+            return str(executable)
+    except (OSError, ValueError, UnicodeError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def _find_codex() -> str:
+    executable = shutil.which('codex.exe' if os.name == 'nt' else 'codex')
+    if not executable and os.name == 'nt':
+        executable = _windows_codex()
+    if not executable:
+        raise NoSolutionFoundError('Не найден Codex CLI. Проверьте установку Codex и команду codex login status.')
+    return executable
+
+
 class CodexSolver(LLMSolver):
     """Returns exact option text; shell commands and project plugins are disabled."""
 
@@ -57,10 +83,7 @@ class CodexSolver(LLMSolver):
     def __init__(self, *, timeout: float = 180):
         if not math.isfinite(timeout) or not 1 <= timeout <= 600:
             raise ConfigError('Invalid Codex CLI timeout')
-        executable = shutil.which('codex')
-        if executable is None:
-            raise ConfigError('Codex CLI not found; install Codex and run codex login')
-        self.executable, self.timeout = executable, timeout
+        self.timeout = timeout
         self.last_reason = ''
         super().__init__()
 
@@ -108,7 +131,7 @@ class CodexSolver(LLMSolver):
             directory = Path(folder)
             schema, output = directory / 'schema.json', directory / 'answer.json'
             schema.write_text(json.dumps(Batch.model_json_schema()), encoding='utf-8')
-            args = [self.executable, 'exec', '--sandbox', 'read-only', '--ephemeral', '--ignore-user-config',
+            args = [_find_codex(), 'exec', '--sandbox', 'read-only', '--ephemeral', '--ignore-user-config',
                     '--skip-git-repo-check', '--cd', str(directory), '--color', 'never',
                     '--disable', 'shell_tool', '--disable', 'multi_agent', '--disable', 'apps',
                     '--disable', 'hooks', '--disable', 'remote_plugin', '--disable', 'memories',
@@ -124,6 +147,7 @@ class CodexSolver(LLMSolver):
             environment.pop('CODEX_API_KEY', None)
             environment.pop('OPENAI_API_KEY', None)
             try:
+                self.request_count += 1
                 result = subprocess.run(args, check=False, input=instructions + json.dumps(payload, ensure_ascii=False),
                                         text=True, encoding='utf-8', capture_output=True, timeout=self.timeout,
                                         cwd=directory, env=environment, shell=False)
@@ -178,7 +202,6 @@ class CodexSolver(LLMSolver):
             pending[key] = dict(payload, id=len(pending))
         if pending:
             print(f'Codex: один запрос, вопросов — {len(pending)}, изображений — {len(images)}.')
-            self.request_count += 1
             query = json.dumps({'items': list(pending.values()), 'image_paths': images})
             try:
                 batch = Batch.model_validate_json(self.make_gpt_request(query))

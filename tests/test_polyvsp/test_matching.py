@@ -195,3 +195,15 @@ def test_fallback_can_be_disabled():
     with pytest.raises(NoSolutionFoundError):
         solver.solve(choice('Absent', ['A', 'B']))
     assert solver.last_resolution.status == 'unresolved'
+
+
+def test_radio_list_punctuation_requires_unique_option():
+    solver = PolyVSPSolver(data([('Q', 'Alpha')]))
+    assert solver.solve(choice('Q', ['Beta;', 'Alpha.']))[1] == 'choice_1'
+    assert solver.resolve(choice('Q', ['Alpha;', 'Alpha.'])).status == 'unresolved'
+
+
+def test_checkbox_index_summary_must_confirm_all_mapped_labels():
+    solver = PolyVSPSolver(data([('Q', 'Alpha<br>Beta<br>13')]))
+    assert solver.solve(choice('Q', ['Alpha;', 'Gamma;', 'Beta.'], multiple=True))[1] == ['choice_0', 'choice_2']
+    assert solver.resolve(choice('Q', ['Alpha;', 'Beta;', 'Gamma.'], multiple=True)).status == 'unresolved'

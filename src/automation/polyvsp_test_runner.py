@@ -173,6 +173,11 @@ class PolyVSPTestRunner:
             if reason:
                 result.status, result.reason = 'skipped', reason
                 return result
+            # OpenEdu inserts a loading GIF in the math preview of plain text fields.
+            for spinner in inner.select('.equation img.loading[src]'):
+                if not spinner.get('data-src') and re.fullmatch(
+                        r'(?:https://cdn2\.openedu\.ru)?/static/images/spinner(?:\.[a-f0-9]+)?\.gif', str(spinner['src'])):
+                    spinner.decompose()
             images = inner.select('.problem img, .wrapper-problem-response img')
             if images and not getattr(self.resolver, 'supports_images', False):
                 result.reason = 'Задание содержит изображения и требует ручной проверки.'
@@ -183,6 +188,13 @@ class PolyVSPTestRunner:
             questions = self.app.parser.parse_problem(inner)
             if not questions:
                 raise ValueError('No supported questions found')
+            if len(questions) == 1 and isinstance(questions[0], FillQuestion):
+                body = questions[0].text.strip()
+                header = _header_question_text(inner)
+                if header and body and not body.startswith(header):
+                    # An example input format alone is not the question.
+                    text = header if re.fullmatch(r'Ответ запишите в формате:\s*\d+', body, re.IGNORECASE) else f'{header}\n{body}'
+                    questions[0] = questions[0].model_copy(update={'text': text})
             if len(questions) == 1 and not questions[0].text.strip():
                 header_text = _header_question_text(inner)
                 if header_text:

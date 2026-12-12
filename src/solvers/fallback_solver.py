@@ -137,7 +137,8 @@ class FallbackSolver(AbstractSolver):
                         self.stats.llm_calls += request_count(candidate) - before
             except (ConfigError, OpenAIError, NoSolutionFoundError, ValueError, OSError) as error:
                 for i in pending:
-                    results[i].reason += f' / LLM unavailable ({type(error).__name__})'
+                    detail = str(error) if isinstance(error, NoSolutionFoundError) else type(error).__name__
+                    results[i].reason += f' / LLM unavailable ({detail})'
                 continue
             for pos, i in enumerate(pending):
                 question, result = entries[i]

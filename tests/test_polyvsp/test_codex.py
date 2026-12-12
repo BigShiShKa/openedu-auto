@@ -178,3 +178,24 @@ def test_early_stop_does_not_invoke_codex(codex_env, monkeypatch):
     with patch('subprocess.run', side_effect=AssertionError('unexpected model call')):
         report = PolyVSPTestRunner(app, solver, submit=True).run(URL)
     assert report.status == 'stopped' and report.attempts == 1 and solver.stats.llm_calls == 0
+
+
+def test_windows_store_cli_outside_path(tmp_path):
+    from src.solvers.codex_solver import _windows_codex
+    exe = tmp_path / 'app/resources/codex.exe'
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, str(tmp_path) + '\n')) as run:
+        assert _windows_codex() == str(exe)
+    assert 'Get-AppxPackage -Name OpenAI.Codex' in run.call_args.args[0][-1]
+
+
+def test_missing_cli_still_allows_cache_and_reports_reason(codex_env):
+    solver = build_polyvsp_solver(data([('Known', 'A')]))
+    with patch('subprocess.run', side_effect=fake_cli(response(['A']), [])):
+        solver.resolve(choice('Cached', ['A', 'B']))
+    solver = build_polyvsp_solver(data([('Known', 'A')]))
+    with patch('shutil.which', return_value=None), patch('src.solvers.codex_solver._windows_codex', return_value=None):
+        assert solver.resolve(choice('Cached', ['A', 'B'])).status == 'resolved'
+        assert 'Codex CLI' in solver.resolve(choice('Absent', ['A', 'B'])).reason
+        assert solver.stats.llm_calls == 0
