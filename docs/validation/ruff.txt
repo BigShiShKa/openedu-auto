@@ -1,0 +1,96 @@
+main.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+main.py:13:1: LOG015 `debug()` call on root logger
+main.py:29:9: PLR1722 Use `sys.exit()` instead of `exit`
+src\automation\ans_saver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\automation\ans_saver.py:33:17: LOG015 `error()` call on root logger
+src\automation\autosolver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\automation\autosolver.py:33:17: PLR1722 Use `sys.exit()` instead of `exit`
+src\automation\autosolver.py:43:9: LOG015 `info()` call on root logger
+src\automation\autosolver.py:50:9: LOG015 `debug()` call on root logger
+src\automation\autosolver.py:51:9: LOG015 `debug()` call on root logger
+src\automation\openedu_processor.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\automation\openedu_processor.py:55:9: LOG015 `debug()` call on root logger
+src\automation\openedu_processor.py:56:9: LOG015 `debug()` call on root logger
+src\automation\openedu_processor.py:71:13: LOG015 `error()` call on root logger
+src\automation\openedu_processor.py:74:13: LOG015 `error()` call on root logger
+src\images\openai_describer.py:37:13: LOG015 `critical()` call on root logger
+src\images\openai_describer.py:38:13: LOG015 `critical()` call on root logger
+src\images\openai_describer.py:39:13: LOG015 `critical()` call on root logger
+src\images\openai_describer.py:40:13: PLR1722 Use `sys.exit()` instead of `exit`
+src\log.py:25:9: LOG015 `debug()` call on root logger
+src\log.py:27:5: LOG015 `critical()` call on root logger
+src\openedu\api.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\api.py:27:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:68:23: TRY002 Create your own exception
+src\openedu\api.py:71:19: TRY002 Create your own exception
+src\openedu\api.py:81:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:86:23: TRY002 Create your own exception
+src\openedu\api.py:93:17: LOG015 `debug()` call on root logger
+src\openedu\api.py:98:21: LOG015 `error()` call on root logger
+src\openedu\api.py:102:21: LOG015 `error()` call on root logger
+src\openedu\api.py:104:21: LOG015 `debug()` call on root logger
+src\openedu\api.py:106:21: LOG015 `error()` call on root logger
+src\openedu\api.py:111:9: LOG015 `info()` call on root logger
+src\openedu\api.py:116:19: TRY002 Create your own exception
+src\openedu\api.py:127:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:139:17: LOG015 `warning()` call on root logger
+src\openedu\api.py:145:13: LOG015 `debug()` call on root logger
+src\openedu\api.py:162:13: LOG015 `critical()` call on root logger
+src\openedu\api.py:188:9: LOG015 `debug()` call on root logger
+src\openedu\auth.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\auth.py:86:17: LOG015 `debug()` call on root logger
+src\openedu\auth.py:97:13: LOG015 `debug()` call on root logger
+src\openedu\auth.py:135:9: LOG015 `debug()` call on root logger
+src\openedu\auth.py:171:13: LOG015 `critical()` call on root logger
+src\openedu\auth.py:203:17: LOG015 `warning()` call on root logger
+src\openedu\auth.py:207:19: TRY002 Create your own exception
+src\openedu\auth.py:212:9: LOG015 `debug()` call on root logger
+src\openedu\ids.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\local_api_storage.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\local_api_storage.py:61:13: LOG015 `info()` call on root logger
+src\openedu\local_api_storage.py:87:13: LOG015 `info()` call on root logger
+src\openedu\oed_parser.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\oed_parser.py:36:13: LOG015 `info()` call on root logger
+src\openedu\oed_parser.py:39:13: LOG015 `info()` call on root logger
+src\openedu\oed_parser.py:48:23: TRY002 Create your own exception
+src\openedu\openedu.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\openedu.py:32:17: LOG015 `debug()` call on root logger
+src\openedu\questions\choice.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\questions\choice.py:55:31: RUF059 Unpacked variable `choice_id` is never used
+src\openedu\questions\choice.py:60:15: TRY002 Create your own exception
+src\openedu\questions\question.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\openedu\utils.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\solvers\abstract_solver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\solvers\consensus.py:79:9: LOG015 `info()` call on root logger
+src\solvers\consensus.py:87:17: LOG015 `error()` call on root logger
+src\solvers\consensus.py:112:17: FURB188 [*] Prefer `str.removesuffix()` over conditionally replacing with slice.
+src\solvers\consensus.py:115:20: SIM101 Multiple `isinstance` calls for `ans`, merge into a single call
+src\solvers\consensus.py:118:9: LOG015 `error()` call on root logger
+src\solvers\llm_solver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\solvers\llm_solver.py:51:13: LOG015 `debug()` call on root logger
+src\solvers\llm_solver.py:65:13: LOG015 `debug()` call on root logger
+src\solvers\localsolver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\solvers\localsolver.py:38:15: TRY002 Create your own exception
+src\solvers\localsolver.py:41:15: TRY002 Create your own exception
+src\solvers\localsolver.py:44:15: TRY002 Create your own exception
+src\solvers\localsolver.py:47:15: TRY002 Create your own exception
+src\solvers\openai_solver.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\solvers\openai_solver.py:19:13: LOG015 `info()` call on root logger
+src\solvers\openai_solver.py:41:13: LOG015 `critical()` call on root logger
+src\solvers\openai_solver.py:44:17: LOG015 `critical()` call on root logger
+src\solvers\openai_solver.py:45:17: LOG015 `critical()` call on root logger
+src\solvers\openai_solver.py:47:17: LOG015 `critical()` call on root logger
+src\solvers\openai_solver.py:48:19: TRY002 Create your own exception
+src\solvers\openrouter\openrouter_solver.py:20:9: LOG015 `debug()` call on root logger
+src\solvers\openrouter\openrouter_solver.py:35:13: LOG015 `critical()` call on root logger
+src\solvers\openrouter\openrouter_solver.py:36:13: LOG015 `critical()` call on root logger
+src\solvers\openrouter\openrouter_solver.py:37:13: LOG015 `critical()` call on root logger
+src\solvers\openrouter\openrouter_solver.py:38:19: TRY002 Create your own exception
+src\solvers\utils.py:29:5: RUF059 Unpacked variable `ans` is never used
+src\ui\actions.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\ui\actions.py:38:5: LOG015 `debug()` call on root logger
+src\ui\cli_tools.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+src\ui\cli_tools.py:75:17: PLR1722 Use `sys.exit()` instead of `exit`
+src\ui\menu.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+Found 94 errors.
+[*] 21 fixable with `--fix` (7 unsafe fixes available with `--fix --unsafe-fixes`).
