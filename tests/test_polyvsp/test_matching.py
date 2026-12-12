@@ -34,6 +34,11 @@ def test_normalization_preserves_meaning_and_inline_markup():
     assert normalize('не 1917') != normalize('1917')
 
 
+def test_ui_label_words_can_be_legitimate_answers():
+    solver = PolyVSPSolver(data([('Как называется команда сохранения?', 'Сохранить')]))
+    assert solver.solve(FillQuestion(id='q', text='Как называется команда сохранения?')) == ('q', 'Сохранить')
+
+
 def test_raw_then_normalized_then_fuzzy():
     matcher = PolyVSPMatcher(data([('Назовите самую длинную реку в мире', 'Нил')]).records)
     assert matcher.match('Назовите самую длинную реку в мире').method == 'raw'

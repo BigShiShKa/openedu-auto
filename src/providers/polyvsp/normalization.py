@@ -7,8 +7,6 @@ from bs4 import BeautifulSoup
 
 _TRANSLATION = str.maketrans({**dict.fromkeys('«»“”„‟', '"'), **dict.fromkeys('‘’‚‛', "'"),
                             **dict.fromkeys('‐‑‒–—−', '-'), 'ё': 'е', '\u00a0': ' '})
-_UI_LABELS = {'сохранить', 'отправить', 'показать ответ', 'сбросить', 'submit', 'save',
-              'show answer', 'reset', 'не отвечено', 'unanswered'}
 
 
 def plain_text(html: str) -> str:
@@ -23,7 +21,7 @@ def plain_text(html: str) -> str:
     # Do not introduce spaces in words split by inline formatting tags.
     raw = soup.get_text()
     lines = [re.sub(r'[^\S\n]+', ' ', line).strip() for line in raw.splitlines()]
-    return '\n'.join(line for line in lines if line and line.casefold() not in _UI_LABELS)
+    return '\n'.join(line for line in lines if line)
 
 
 def normalize(text: str) -> str:
