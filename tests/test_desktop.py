@@ -248,3 +248,14 @@ def test_open_only_registered_trainer(monkeypatch, tmp_path):
     launch.assert_not_called()
     s._action("open_trainer", {"id": COURSE, "url": URL})
     launch.assert_called_once_with(URL)
+
+
+def test_history_does_not_show_conflicting_candidate_as_answer():
+    from src.automation.polyvsp_test_runner import ProblemRunResult
+    from src.desktop.service import describe
+    from src.providers.polyvsp.models import Resolution
+
+    item = ProblemRunResult(
+        block_id="abc", resolutions=[Resolution(question="Q", answer=["unverified"])]
+    )
+    assert describe(item)["questions"][0]["answer"] == []

@@ -337,3 +337,38 @@ def test_error_payload_with_score_is_not_treated_as_success():
     report = PolyVSPTestRunner(app, PolyVSPSolver(data([('Q', 'A')])), submit=True).run(URL)
     assert report.problems[0].status == 'error'
     assert not app.storage.solved
+
+
+@responses.activate
+@pytest.mark.parametrize('title', ['Выберите города', 'Вопрос 3'])
+def test_choice_instruction_is_not_the_question(title):
+    register_page(wrapper(f'<h3 class="problem-header">{title}</h3>' + choice_html('(несколько вариантов ответа)',multiple=True)))
+    solver=PolyVSPSolver(data([('Выберите города','A'),('(несколько вариантов ответа)','B')]))
+    r=PolyVSPTestRunner(app_for_test(),solver).run(URL).problems[0]
+    assert r.answers==({'input_abc_1_1[]':['choice_1']} if title=='Выберите города' else {})
+
+
+@responses.activate
+@pytest.mark.parametrize('answer', ['21','12'])
+def test_format_line_excluded_and_incorrect_fill_never_repeated(answer):
+    body='<h3 class="problem-header">Сопоставьте:</h3><p>Ответ запишите в формате: 12</p><p>А) Пример 1</p><p>Б) Пример 2</p>'
+    body+='<div class="wrapper-problem-response"><input type="text" id="input_abc_1_1" value="12"></div>'
+    register_page(wrapper(body).replace('data-problem-id=', 'data-attempts-used="1" data-problem-id='))
+    solver=PolyVSPSolver(data([('Сопоставьте: А) Пример 1 Б) Пример 2',answer)]))
+    r=PolyVSPTestRunner(app_for_test(),solver).run(URL).problems[0]
+    assert r.resolutions[0].answer==[answer]
+    assert r.status==('preview' if answer=='21' else 'unresolved')
+    assert not posts()
+
+
+@responses.activate
+def test_rest_of_batch_is_assembled_before_stop():
+    from src.solvers.fallback_solver import FallbackSolver
+    from tests.fakes import DummySolver
+    register_page(wrapper(choice_html())+wrapper(choice_html('Other',block='bbb'),'bbb'))
+    app=app_for_test()
+    app.submit_answers=Mock(return_value=(0,1))
+    solver=FallbackSolver([PolyVSPSolver(data([('Unrelated','A')])),DummySolver()])
+    report=PolyVSPTestRunner(app,solver,submit=True).run(URL)
+    assert report.attempts==1 and report.status=='stopped'
+    assert report.problems[1].status=='preview'

@@ -55,6 +55,7 @@ class ProblemRunResult:
     reason: str = ''
     answers: AnswerPayload = field(default_factory=dict)
     questions: list[Question] = field(default_factory=list, repr=False)
+    rejected_fill: str | None = field(default=None, repr=False)
     resolutions: list[Resolution] = field(default_factory=list)
     score: float | None = None
     total: float | None = None
@@ -198,17 +199,24 @@ class PolyVSPTestRunner:
             questions = self.app.parser.parse_problem(inner)
             if not questions:
                 raise ValueError('No supported questions found')
-            if len(questions) == 1 and isinstance(questions[0], FillQuestion):
-                body = questions[0].text.strip()
+            if len(questions) == 1:
+                question = questions[0]
                 header = _header_question_text(inner)
-                if header and body and not body.startswith(header):
-                    # An example input format alone is not the question.
-                    text = header if re.fullmatch(r'Ответ запишите в формате:\s*\d+', body, re.IGNORECASE) else f'{header}\n{body}'
-                    questions[0] = questions[0].model_copy(update={'text': text})
-            if len(questions) == 1 and not questions[0].text.strip():
-                header_text = _header_question_text(inner)
-                if header_text:
-                    questions[0] = questions[0].model_copy(update={'text': header_text})
+                body = question.text.strip()
+                if isinstance(question, ChoiceQuestion) and re.fullmatch(
+                        r'\(?\s*(?:несколько|один)\s+вариант(?:ов)?\s+ответа\s*\)?[.:]?', body, re.IGNORECASE):
+                    body = ''
+                if isinstance(question, FillQuestion):
+                    # Only strip standalone format examples, never the numbered items.
+                    body = '\n'.join(line for line in body.splitlines() if not re.fullmatch(
+                        r'Ответ запишите в формате:\s*\d+[.]?', line.strip(), re.IGNORECASE)).strip()
+                    if header and body and not body.startswith(header):
+                        body = f'{header}\n{body}'
+                    if (_number(wrapper.get('data-attempts-used')) or 0) > 0 and _number(wrapper.get('data-problem-score')) == 0:
+                        previous = inner.find('input', id=question.id)
+                        if previous:
+                            result.rejected_fill = str(previous.get('value', '')).strip()
+                questions[0] = question.model_copy(update={'text': body or header})
             if any(not isinstance(q, (ChoiceQuestion, SelectQuestion, FillQuestion, AbstractMatchQuestion)) for q in questions):
                 result.reason = 'Неподдерживаемый тип вопроса.'
                 return result
@@ -263,6 +271,9 @@ class PolyVSPTestRunner:
                 raise ValueError('Duplicate answer field')
             answers[key] = value
         result.reason = '; '.join(missing)
+        if result.rejected_fill and any(isinstance(v, str) and v.strip() == result.rejected_fill for v in answers.values()):
+            result.reason = 'Этот текстовый ответ уже получил 0 баллов. Повторная отправка пропущена.'
+            return
         if not missing and answers:
             result.status, result.answers = 'preview', answers
 
@@ -285,8 +296,9 @@ class PolyVSPTestRunner:
             except (UnsupportedProblemType, ValueError, TypeError, KeyError, AttributeError) as error:
                 problem.reason = f'Cannot prepare complete problem ({type(error).__name__})'
                 continue
-            if self.review in {'all', 'codex'}:
-                continue
+        if self.review in {'all', 'codex'}:
+            return
+        for problem in remaining:
             self._submit_ready(report, problem, course)
             if report.status == 'stopped':
                 break

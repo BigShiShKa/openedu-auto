@@ -145,7 +145,7 @@ def describe(p):
         "questions": [
             {
                 "text": r.question,
-                "answer": r.answer,
+                "answer": r.answer if r.status == "resolved" else [],
                 "source": r.source,
                 "reason": r.reason,
             }

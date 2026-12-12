@@ -895,17 +895,24 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       incorrect: 'Неполный балл',
       unresolved: 'Требует проверки',
       error: 'Ошибка',
-      preview: 'Без отправки',
+      preview: 'Подготовлено без отправки',
       complete: 'Обработка завершена',
       blocked: 'Нет доступа',
       stopped: 'Остановлено',
       interrupted: 'Прервано',
     };
+    function reasonText(reason) {
+      return esc({
+        'Server did not award full score; stopped without retry': 'OpenEdu не начислил полный балл. Отправка остановлена, повторной попытки не было.',
+        'Already fully solved according to the current server page': 'По данным OpenEdu уже получен полный балл.',
+        'No attempts remaining': 'Попытки исчерпаны.',
+      }[reason] || reason);
+    }
     function problems(ps) {
       return ps
         .map(
           (p, i) =>
-            `<details><summary>${i + 1}. ${esc(p.questions[0]?.text || labels[p.status])} · ${labels[p.status]}${p.total ? ' ' + p.score + '/' + p.total : ''}</summary>${p.questions.map((q) => `<div class="answer"><p>${esc(q.text)}</p><strong>${esc(q.answer.join(' · ') || '—')}</strong><small>${esc(q.source)} · ${esc(q.reason)}</small></div>`).join('')}<small>${esc(p.reason)}</small></details>`,
+            `<details><summary>${i + 1}. ${esc(p.questions[0]?.text || labels[p.status])} · ${labels[p.status]}${p.total ? ' ' + p.score + '/' + p.total : ''}</summary>${p.questions.map((q) => `<div class="answer"><p>${esc(q.text)}</p><strong>${esc(q.answer.join(' · ') || 'Ответ не подтверждён')}</strong><small>${esc(q.source)} · ${esc(q.reason)}</small></div>`).join('')}<small>${reasonText(p.reason)}</small></details>`,
         )
         .join('');
     }
@@ -924,7 +931,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
                 .filter(Boolean)
                 .join(
                   ' · ',
-                )} · Вызовов Codex ${r.calls}</small></summary><p>${esc(r.reason)}</p>${problems(r.problems)}</details>`,
+                )} · Вызовов Codex ${r.calls}</small></summary><p>${reasonText(r.reason)}</p>${problems(r.problems)}</details>`,
           )
           .join('') || '<p>Запусков пока нет</p>'
       );
