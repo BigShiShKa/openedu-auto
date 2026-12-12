@@ -69,6 +69,7 @@ class TestRunReport:
     status: Literal['complete', 'blocked', 'stopped'] = 'complete'
     reason: str = ''
     problems: list[ProblemRunResult] = field(default_factory=list)
+    initial_full: list[bool] = field(default_factory=list)
     attempts: int = 0
     elapsed: float = 0
 
@@ -99,8 +100,7 @@ def _number(value: object) -> float | None:
 
 
 def _closed_reason(wrapper: Tag, inner: BeautifulSoup) -> str:
-    score, total = _number(wrapper.get('data-problem-score')), _number(wrapper.get('data-problem-total-possible'))
-    if score is not None and total is not None and total > 0 and score >= total:
+    if is_full(wrapper):
         return 'Already fully solved according to the current server page'
     allowed = _number(wrapper.get('data-attempts-allowed') or wrapper.get('data-max-attempts'))
     used = _number(wrapper.get('data-attempts-used'))
@@ -158,6 +158,36 @@ def _validated_field(question: Question, composed: tuple[str, str | list[str]], 
     else:
         raise UnsupportedProblemType(question.type)
     return question.id, value
+
+
+def is_full(wrapper: Tag) -> bool:
+    score = _number(wrapper.get('data-problem-score'))
+    total = _number(wrapper.get('data-problem-total-possible'))
+    return score is not None and total is not None and total > 0 and score >= total
+
+
+def load_wrappers(app: OpenEdu, report: TestRunReport) -> list[Tag]:
+    course, seq, target = parse_test_url(report.url)
+    sequence = app._api.get_sequential_block(course, seq)
+    gating = sequence.get('gated_content') or {}
+    if (not isinstance(gating, dict) or gating.get('gated') is True
+            or sequence.get('gated_sequence_paywall') is True
+            or sequence.get('is_hidden_after_due') is True):
+        report.status, report.reason = 'blocked', 'Sequence access is restricted by the server'
+        return []
+    # Keep the existing parser's proctored-sequence exclusion. Never
+    # fetch the supplied vertical when the parser did not yield it.
+    selected = next((vert for vert in app.parser.parse_sequential_block_(sequence) if vert.id == target), None)
+    if selected is None:
+        report.status, report.reason = 'blocked', 'Vertical unavailable, absent from sequence, or proctored'
+        return []
+    app.storage.cache.pop(f'https://courses.openedu.ru/xblock/{target}', None)
+    page = app.get_vertical_page_html(target)
+    wrappers = BeautifulSoup(page, 'html.parser').select('div.problems-wrapper')
+    if not wrappers:
+        report.status, report.reason = 'blocked', 'No problem wrappers found; check login/access or source markup'
+        return []
+    return list(wrappers)
 
 
 class PolyVSPTestRunner:
@@ -416,29 +446,14 @@ class PolyVSPTestRunner:
             report.status, report.reason = 'stopped', result.reason
 
     def run(self, url: str) -> TestRunReport:
-        course, seq, target = parse_test_url(url)
+        course, _, _ = parse_test_url(url)
         report = TestRunReport(url=url, submit=self.submit)
         started = time.monotonic()
         try:
-            sequence = self.app._api.get_sequential_block(course, seq)
-            gating = sequence.get('gated_content') or {}
-            if (not isinstance(gating, dict) or gating.get('gated') is True
-                    or sequence.get('gated_sequence_paywall') is True
-                    or sequence.get('is_hidden_after_due') is True):
-                report.status, report.reason = 'blocked', 'Sequence access is restricted by the server'
-                return report
-            # Keep the existing parser's proctored-sequence exclusion. Never
-            # fetch the supplied vertical when the parser did not yield it.
-            selected = next((vert for vert in self.app.parser.parse_sequential_block_(sequence) if vert.id == target), None)
-            if selected is None:
-                report.status, report.reason = 'blocked', 'Vertical unavailable, absent from sequence, or proctored'
-                return report
-            self.app.storage.cache.pop(f'https://courses.openedu.ru/xblock/{target}', None)
-            page = self.app.get_vertical_page_html(target)
-            wrappers = BeautifulSoup(page, 'html.parser').select('div.problems-wrapper')
+            wrappers = load_wrappers(self.app, report)
             if not wrappers:
-                report.status, report.reason = 'blocked', 'No problem wrappers found; check login/access or source markup'
                 return report
+            report.initial_full = [is_full(w) for w in wrappers]
             seen: set[str] = set()
             for i, wrapper in enumerate(wrappers, 1):
                 if self.checkpoint:

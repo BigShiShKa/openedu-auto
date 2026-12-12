@@ -19,8 +19,12 @@ from src.auth_providers.urfu import login_urfu
 from src.automation.polyvsp_test_runner import (
     PolyVSPTestRunner,
     RunCancelled,
+    TestRunReport,
+    is_full,
+    load_wrappers,
     parse_test_url,
 )
+from src.desktop.progress import restore_progress, update_test
 from src.openedu.auth import cookiejar_to_dict, dict_to_cookiejar
 from src.openedu.ids import CourseID
 from src.openedu.local_api_storage import DummyApiStorage
@@ -209,6 +213,7 @@ class Service:
             if profile.exists()
             else {"courses": [], "history": [], "codex": False}
         )
+        restore_progress(state)
         self.app, self.user, self.profile, self.state = app, user, profile, state
         self._save()
         (self.root / "signed-out").touch()
@@ -284,9 +289,11 @@ class Service:
             if r.status == "resolved" and r.composed is not None:
                 value = r.composed[1]
                 values = value if isinstance(value, list) else [value]
-                selected = values if kind == "text" else [
-                    i for i, oid in enumerate(ids) if oid in values
-                ]
+                selected = (
+                    values
+                    if kind == "text"
+                    else [i for i, oid in enumerate(ids) if oid in values]
+                )
             fields.append(
                 {
                     "text": q.text,
@@ -346,6 +353,8 @@ class Service:
             before = solver.stats.llm_calls
             entry = {
                 "course": c["name"],
+                "url": url,
+                "chapter": t.get("chapter", ""),
                 "title": t["title"],
                 "date": time.strftime("%d.%m.%Y %H:%M"),
                 "mode": mode,
@@ -355,6 +364,7 @@ class Service:
                 "reason": "",
             }
             self.state["history"].insert(0, entry)
+            update_test(t, entry)
             self._save()
             try:
                 report = runner.run(url)
@@ -363,22 +373,59 @@ class Service:
                     reason=report.reason,
                     problems=[describe(p) for p in report.problems],
                 )
-                if report.problems:
-                    t["done"] = all(
-                        p.status == "submitted"
-                        or (
-                            p.status == "skipped"
-                            and p.reason.startswith("Already fully solved")
-                        )
-                        for p in report.problems
-                    )
+                entry["total"] = len(report.initial_full)
+                entry["remaining_full"] = sum(
+                    report.initial_full[len(report.problems) :]
+                )
             finally:
+                update_test(t, entry)
                 entry["calls"] = solver.stats.llm_calls - before
                 results.append(entry)
                 self._save()
             if report.status == "stopped":
                 break
         return results
+
+    def _scores(self, course):
+        tests = [t for t in course["tests"] if not t.get("trainer")]
+        for i, test in enumerate(tests, 1):
+            self._checkpoint(f"Сверяем баллы · {i} из {len(tests)}")
+            url = selected_urls(course["id"], [test["url"]])[0]
+            report = TestRunReport(url)
+            wrappers = load_wrappers(self.app, report)
+            rows = []
+            for wrapper in wrappers:
+                if is_full(wrapper):
+                    rows.append({"status": "submitted"})
+                else:
+                    rows.append({"status": "incomplete", "reason": ""})
+            previous = test.get("progress", {})
+            if wrappers and len(rows) == previous.get("total"):
+                for issue in previous["issues"]:
+                    n = issue["number"]
+                    if n and rows[n - 1]["status"] == "incomplete":
+                        rows[n - 1] = issue
+            if (
+                rows
+                and (not previous or (previous.get("mode") == "scores" and not previous["issues"]))
+                and not test.get("done")
+                and not test.get("visited")
+                and all(row["status"] == "incomplete" for row in rows)
+                and all(w.get("data-attempts-used") in ("0", 0) for w in wrappers)
+            ):
+                for row in rows:
+                    row["status"] = "untouched"
+            update_test(
+                test,
+                {
+                    "problems": rows,
+                    "mode": "scores",
+                    "status": report.status,
+                    "reason": report.reason,
+                    "date": time.strftime("%d.%m.%Y %H:%M"),
+                },
+            )
+            self._save()
 
     def _action(self, action, p):
         if action == "boot":
@@ -439,15 +486,24 @@ class Service:
                 for t in new["tests"]:
                     previous = old.pop(t["url"], {})
                     t["done"] = not t["trainer"] and previous.get("done", False)
+                    if not t["trainer"] and "progress" in previous:
+                        t["progress"] = previous["progress"]
                 new["tests"].extend(t for t in old.values() if t.get("manual"))
                 courses[courses.index(c)] = new
             else:
                 courses.append(new)
+            restore_progress(self.state)
             return new["id"]
-        if action == "open_trainer" and c:
+        if action == "scores" and c:
+            self._scores(c)
+            return c["id"]
+        if action in ("open_trainer", "open_test") and c:
             url = selected_urls(c["id"], [p["url"]])[0]
-            if not any(t["url"] == url and t.get("trainer") for t in c["tests"]):
-                raise Notice("Тренажёр не найден в выбранном курсе.")
+            if not any(
+                t["url"] == url and bool(t.get("trainer")) == (action == "open_trainer")
+                for t in c["tests"]
+            ):
+                raise Notice("Задание не найдено в выбранном курсе.")
             if not webbrowser.open_new_tab(url):
                 raise Notice("Не удалось открыть браузер.")
             return
