@@ -11,6 +11,7 @@ from src.openedu.local_api_storage import DummyApiStorage
 from src.openedu.questions.fill import FillQuestion
 from src.openedu.questions.unsupported import UnsupportedQuestion
 from src.solvers.consensus import get_most_common_solution, merge_tables
+from src.solvers.consensus import ConsensusSolver
 from src.solvers.llm_solver import LLMSolver
 from tests.fakes import DummyDescriber, DummySolver
 
@@ -90,3 +91,24 @@ def test_persisted_html_is_revalidated_then_expires():
     with patch('src.openedu.api.time.monotonic', return_value=401):
         assert api.get(url) == 'fresh'
     assert len(responses.calls) == 2
+
+
+def test_missing_model_does_not_create_two_model_consensus():
+    good, missing = Mock(), Mock()
+    good.solve.return_value = ('q', 'a')
+    missing.solve.side_effect = NoSolutionFoundError('unavailable')
+    with pytest.raises(NoSolutionFoundError):
+        ConsensusSolver([good, missing], negotiation='most-common').solve(FillQuestion(id='q', text='Q'))
+
+
+def test_known_api_keys_and_cookie_headers_are_redacted(monkeypatch):
+    from src import config
+    from src.log import RedactingFormatter
+    import logging
+
+    monkeypatch.setattr(config, 'config', {'openai-key': 'sensitive-test-key'})
+    record = logging.LogRecord('test', logging.WARNING, '', 1,
+                               'upstream error sensitive-test-key; Cookie: session=private-value', (), None)
+    text = RedactingFormatter('%(message)s').format(record)
+    assert 'sensitive-test-key' not in text
+    assert 'private-value' not in text

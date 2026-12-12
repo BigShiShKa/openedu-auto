@@ -12,9 +12,10 @@ from src.openedu.questions.select import SelectQuestion
 from src.solvers.abstract_solver import AbstractSolver
 
 
-def get_most_common_solution(solutions: list[tuple[str, list[str]]]) -> tuple[str, str | list[str]]:
+def get_most_common_solution(solutions: list[tuple[str, list[str]]], *, required_votes: int | None = None) -> tuple[str, str | list[str]]:
     ans_variatns = []
     n_solvers = len(solutions)
+    required_votes = required_votes if required_votes is not None else n_solvers // 2 + 1
 
     for taskid, ans_list in solutions:
         ans_variatns.append(ans_list)
@@ -32,14 +33,15 @@ def get_most_common_solution(solutions: list[tuple[str, list[str]]]) -> tuple[st
 
     most_common_variants = []
     for option, count in counts.items():
-        if count > n_solvers // 2:
+        if count >= required_votes:
             most_common_variants.append(option)
 
     return taskid, most_common_variants
 
 
-def merge_tables(solutions: list):
+def merge_tables(solutions: list, *, required_votes: int | None = None):
     ans_keys = None
+    required_votes = required_votes if required_votes is not None else len(solutions) // 2 + 1
 
     summed_table: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     task_id = None
@@ -62,7 +64,7 @@ def merge_tables(solutions: list):
     for key in ans_keys or []:
         answers_distribution = summed_table[key]
         for cell_val, count in answers_distribution.items():
-            if count > len(solutions) // 2:
+            if count >= required_votes:
                 final[key] = json.loads(cell_val)
 
     if task_id is None or (ans_keys and len(final) != len(ans_keys)):
@@ -86,13 +88,16 @@ class ConsensusSolver(AbstractSolver):
         print("All solutions retrieved")
         if not solutions:
             raise NoSolutionFoundError("None of solvers has found a solution")
+        required_votes = len(self.solvers) // 2 + 1
+        if len(solutions) < required_votes:
+            raise NoSolutionFoundError("Too few models returned answers for a majority")
         # has_atomic = any(isinstance(s[1], str) for s in solutions)
         if self.negotiation == 'match':
             if all(s == solutions[0] for s in solutions):
                 return solutions[0]
         elif self.negotiation == 'most-common':
             if table_mode:
-                return merge_tables(solutions)
+                return merge_tables(solutions, required_votes=required_votes)
             sols_as_lists = []
             for id, ans in solutions:
                 if isinstance(ans, list):
@@ -100,7 +105,7 @@ class ConsensusSolver(AbstractSolver):
                 else:
                     sols_as_lists.append((id, [ans]))
             # all answers are lists
-            id, ans = get_most_common_solution(sols_as_lists)
+            id, ans = get_most_common_solution(sols_as_lists, required_votes=required_votes)
             if not ans:
                 raise NoSolutionFoundError("No answer was in majority")
             if len(ans) == 1:
