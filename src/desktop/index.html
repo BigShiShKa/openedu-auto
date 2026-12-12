@@ -537,6 +537,15 @@
       padding: 16px;
       border-bottom: 1px solid var(--line);
     }
+    dialog:has(#manualBody),dialog:has(#review){width:min(680px,95vw)}
+    #manualBody{max-height:51vh;overflow:auto;margin:15px 0;padding-right:6px}
+    .manualField{padding:10px 0;overflow-wrap:anywhere}
+    .manualField h2{white-space:pre-line;font-size:17px}
+    .manualField small,#manualNote{margin:8px 0 12px;display:block}
+    .manualField img{max-width:100%;max-height:280px;object-fit:contain}
+    .opt{padding:12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;margin:8px 0}
+    .opt:hover{background:#292c30}.opt:has(:checked){background:#233b33;border-color:var(--mint)}
+    .opt input{flex-shrink:0}
     #review {
       max-height: 42vh;
       overflow: auto;
@@ -874,8 +883,8 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
 <label><input name="mode" id="preview" type="radio" value="preview" checked>Просмотр без отправки</label>
 <label><input name="mode" type="radio" value="all">Подтверждать все ответы теста</label>
 <div id="llm" ${state.codex ? '' : 'hidden'}><label><input id="mixed" name="mode" type="radio" value="codex"><span>Подтверждать только ответы Codex<small>Готовые задания POLYVSP отправляются сразу</small></span></label></div>
-<label><input name="mode" type="radio" value="auto">Автоотправка без подтверждений</label>
-<p id="warn" class="danger"></p><button class="primary wide" id="start" onclick="startRun()">Запустить просмотр</button>`,
+<label><input name="mode" type="radio" value="auto">Автоотправка готовых ответов</label>
+<small>После отправки готовых заданий спорные вопросы откроются для ручного выбора. В просмотре попытки не расходуются.</small><p id="warn" class="danger"></p><button class="primary wide" id="start" onclick="startRun()">Запустить просмотр</button>`,
       );
       m.querySelectorAll('[name=mode]').forEach((x) => (x.onchange = modeLabel));
     }
@@ -892,6 +901,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
     const labels = {
       submitted: 'Полный балл',
       skipped: 'Пропущено',
+      already: 'Уже решено на полный балл',
       incorrect: 'Неполный балл',
       unresolved: 'Требует проверки',
       error: 'Ошибка',
@@ -901,7 +911,16 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       stopped: 'Остановлено',
       interrupted: 'Прервано',
     };
+    function statusKey(p) {
+      return p.status === 'skipped' && p.reason === 'Already fully solved according to the current server page'
+        ? 'already' : p.status;
+    }
     function reasonText(reason) {
+      reason = (reason || '')
+        .replace('Contradictory or duplicate source questions', 'В POLYVSP несколько записей для вопроса')
+        .replace('CodexSolver unavailable (NoSolutionFoundError)', 'Codex не подтвердил ответ.')
+        .replace('No sufficiently similar source question', 'В базе нет достаточно похожего вопроса')
+        .replace('Answer text is not present among the available options', 'Ответ из базы не совпадает с вариантами');
       return esc({
         'Server did not award full score; stopped without retry': 'OpenEdu не начислил полный балл. Отправка остановлена, повторной попытки не было.',
         'Already fully solved according to the current server page': 'По данным OpenEdu уже получен полный балл.',
@@ -912,7 +931,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       return ps
         .map(
           (p, i) =>
-            `<details><summary>${i + 1}. ${esc(p.questions[0]?.text || labels[p.status])} · ${labels[p.status]}${p.total ? ' ' + p.score + '/' + p.total : ''}</summary>${p.questions.map((q) => `<div class="answer"><p>${esc(q.text)}</p><strong>${esc(q.answer.join(' · ') || 'Ответ не подтверждён')}</strong><small>${esc(q.source)} · ${esc(q.reason)}</small></div>`).join('')}<small>${reasonText(p.reason)}</small></details>`,
+            `<details><summary>${i + 1}. ${p.questions[0]?.text ? esc(p.questions[0].text) + ' · ' : ''}${labels[statusKey(p)]}${p.total ? ' ' + p.score + '/' + p.total : ''}</summary>${p.questions.map((q) => `<div class="answer"><p>${esc(q.text)}</p><strong>${esc(q.answer.join(' · ') || 'Ответ не подтверждён')}</strong><small>${esc(q.source)}${q.reason ? ' · ' + reasonText(q.reason) : ''}</small></div>`).join('')}<small>${p.questions.some(q=>q.reason===p.reason) ? '' : reasonText(p.reason)}</small></details>`,
         )
         .join('');
     }
@@ -925,7 +944,7 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
                 labels,
               )
                 .map((k) => {
-                  let n = r.problems.filter((p) => p.status === k).length;
+                  let n = r.problems.filter((p) => statusKey(p) === k).length;
                   return n ? labels[k] + ' ' + n : '';
                 })
                 .filter(Boolean)
@@ -935,6 +954,42 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
           )
           .join('') || '<p>Запусков пока нет</p>'
       );
+    }
+    function manualDialog(x) {
+      const job = x.manual;
+      const fields = job.fields.map((field,i) => {
+        const input = field.kind === 'text'
+          ? `<input class="authinput" id="manualText${i}" value="${esc(field.selected[0] || '')}" autocomplete="off" placeholder="Введите ответ">`
+          : field.options.map((option,j)=>`<label class="opt"><input type="${field.kind}" name="field${i}" value="${j}" ${field.selected.includes(j)?'checked':''}><span>${esc(option)}</span></label>`).join('');
+        return `<section class="manualField"><h2>${esc(field.text || 'Вопрос на изображении')}</h2>
+          ${field.images ? '<div id="pictures'+i+'"></div>':''}
+          <small>${field.kind==='checkbox'?'Выберите один или несколько вариантов':field.kind==='text'?'Текстовый ответ':'Выберите один вариант'}</small>
+          ${input}
+          ${field.hint.length?'<p class="tag">Подсказка POLYVSP · '+esc(field.hint.join(' · '))+'</p>':''}
+          ${field.reason?'<small>'+reasonText(field.reason)+'</small>':''}</section>`;
+      }).join('');
+      modal('Ручная проверка',`<p>${esc(x.title)} · Задание № ${job.number}</p>
+        <div id="manualBody">${fields}</div>
+        ${job.rejected?'<p class="danger">Уже получено 0 баллов за «'+esc(job.rejected)+'». Повтор исключён.</p>':''}
+        <small id="manualNote">Подтверждение расходует попытку OpenEdu.</small>
+        <div class="row"><button id="omit">Пропустить</button><button id="approve" class="primary" disabled>Подтвердить и отправить</button></div>`);
+      m.onclose=()=>{api.control('no',x.ticket);m.onclose=null};
+      $('omit').onclick=()=>decide('no');
+      const read=()=>job.fields.map((field,i)=>field.kind==='text'
+        ? $('manualText'+i).value.trim()
+        : [...m.querySelectorAll('input[name=field'+i+']:checked')].map(e=>Number(e.value)));
+      const validate=()=>{const values=read();
+        $('approve').disabled=values.some(value=>!value.length || value===job.rejected);
+      };
+      $('manualBody').oninput=validate;
+      $('approve').onclick=()=>{validate();if(!$('approve').disabled)decide('manual',read())};
+      validate();
+      job.fields.forEach(async (field,i)=>{
+        if(!field.images)return;
+        const el=$('pictures'+i);
+        const images=await api.pictures(x.ticket,i);
+        el.innerHTML=images.map(src=>'<img alt="Иллюстрация к заданию" src="'+esc(src)+'">').join('');
+      });
     }
     async function startRun() {
       if (busy) return;
@@ -973,12 +1028,16 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
           n = x.results.length;
           $('results').innerHTML = reports(x.results);
         }
-        if (!x.review) reviewing = false;
+        if (!x.review && !x.manual) reviewing = false;
+        if (x.manual && reviewing !== x.ticket) {
+          reviewing = x.ticket;
+          manualDialog(x);
+        }
         if (x.review && reviewing !== x.ticket) {
           reviewing = x.ticket;
           modal(
             'Подтвердить отправку?',
-            `<p>${esc(x.title)} · Заданий ${x.review.length}</p><div id="review">${problems(x.review)}</div><div class="row gap"><button onclick="decide('no')">Пропустить</button><button class="primary" onclick="decide('yes')">Отправить ответы</button></div>`,
+            `<p>${esc(x.title)} · Заданий ${x.review.length}</p><div id="review">${problems(x.review)}</div><div class="row gap"><button onclick="decide('no')">Пропустить</button><button ${x.editable ? '' : 'hidden'} onclick="decide('edit')">Изменить</button><button class="primary" onclick="decide('yes')">Отправить ответы</button></div>`,
           );
           m.querySelectorAll('details').forEach((d) => (d.open = true));
           m.onclose = () => {
@@ -995,9 +1054,9 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
         '<h1>Результаты</h1><button class="gap" onclick="openCourse()">← К тестам</button>' +
         (r ? reports(r.value) : '<p class="danger">' + esc($('notice').textContent || 'Проверка прервана.') + '</p><p>Перед повторной отправкой проверьте историю и баллы в OpenEdu.</p>');
     }
-    function decide(cmd) {
+    function decide(cmd, values=null) {
       m.onclose = null;
-      api.control(cmd, reviewing);
+      api.control(cmd, reviewing, values);
       m.close();
     }
     function reference(check) {

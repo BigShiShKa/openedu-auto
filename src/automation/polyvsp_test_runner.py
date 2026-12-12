@@ -163,7 +163,9 @@ class PolyVSPTestRunner:
     def __init__(self, app: OpenEdu, resolver: Resolver, *, submit: bool = False,
                  on_result: Callable[[Resolution], None] | None = None,
                  review: str = 'auto', confirm: Callable[[list[ProblemRunResult]], bool] | None = None,
-                 checkpoint: Callable[[str], None] | None = None):
+                 checkpoint: Callable[[str], None] | None = None,
+                 manual: Callable[[int, ProblemRunResult], list | None] | None = None):
+        self.manual = manual
         if review not in {'preview', 'all', 'codex', 'auto'}:
             raise ValueError('Unknown review mode')
         self.review, self.confirm, self.checkpoint = review, confirm, checkpoint
@@ -190,7 +192,7 @@ class PolyVSPTestRunner:
                         r'(?:https://cdn2\.openedu\.ru)?/static/images/spinner(?:\.[a-f0-9]+)?\.gif', str(spinner['src'])):
                     spinner.decompose()
             images = inner.select('.problem img, .wrapper-problem-response img')
-            if images and not getattr(self.resolver, 'supports_images', False):
+            if images and not getattr(self.resolver, 'supports_images', False) and not (self.submit and self.manual):
                 result.reason = 'Задание содержит изображения и требует ручной проверки.'
                 return result
             # Some OpenEdu courses place the complete question in the header.
@@ -214,7 +216,7 @@ class PolyVSPTestRunner:
                         body = f'{header}\n{body}'
                     if (_number(wrapper.get('data-attempts-used')) or 0) > 0 and _number(wrapper.get('data-problem-score')) == 0:
                         previous = inner.find('input', id=question.id)
-                        if previous:
+                        if isinstance(previous, Tag):
                             result.rejected_fill = str(previous.get('value', '')).strip()
                 questions[0] = question.model_copy(update={'text': body or header})
             if any(not isinstance(q, (ChoiceQuestion, SelectQuestion, FillQuestion, AbstractMatchQuestion)) for q in questions):
@@ -279,7 +281,7 @@ class PolyVSPTestRunner:
 
     def _finish_remaining(self, report: TestRunReport, course: CourseID, solver: FallbackSolver) -> None:
         remaining = [p for p in report.problems if p.status == 'unresolved' and p.questions]
-        slots = [(p, i) for p in remaining for i, r in enumerate(p.resolutions) if r.status != 'resolved']
+        slots = [(p, i) for p in remaining for i, r in enumerate(p.resolutions) if r.status != 'resolved' and r.match.method != 'manual_candidate']
         if not slots:
             return
         if self.checkpoint:
@@ -302,6 +304,68 @@ class PolyVSPTestRunner:
             self._submit_ready(report, problem, course)
             if report.status == 'stopped':
                 break
+
+    @staticmethod
+    def _manual_answer(question: Question, value: object) -> Resolution:
+        # The UI supplies positions only. Reconstruct the payload from the
+        # original OpenEdu fields, never from browser-provided field IDs.
+        composed: tuple[str, str | list[str]]
+        if isinstance(question, FillQuestion):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError('Missing text')
+            texts = [value.strip()]
+            composed = question.compose(texts[0])
+        else:
+            if (not isinstance(value, list) or not value or any(type(i) is not int or i < 0 for i in value)
+                    or len(value) != len(set(value))):
+                raise ValueError('Invalid selection')
+            if isinstance(question, ChoiceQuestion):
+                if len(question.options) != len(question.ids) or (not question.multiple and len(value) != 1):
+                    raise ValueError('Invalid choice count')
+                texts = [question.options[i] for i in value]
+                ids = [extract_choice_from_id(question.ids[i]) for i in value]
+                if any(key != question.id for key, _ in ids):
+                    raise ValueError('Wrong question')
+                composed = (question.id, [oid for _, oid in ids] if question.multiple else ids[0][1])
+            elif isinstance(question, SelectQuestion) and len(value) == 1:
+                text, oid = question.options[value[0]]
+                texts = [text]
+                composed = (question.id, oid)
+            else:
+                raise ValueError('Unsupported field')
+        return Resolution(question=question.text, status='resolved', source='Вручную', answer=texts, composed=composed)
+
+    def _manual_round(self, report: TestRunReport, course: CourseID) -> None:
+        if not self.manual:
+            return
+        for number, problem in enumerate(report.problems, 1):
+            if problem.status != 'unresolved' or not problem.questions:
+                continue
+            if any(not isinstance(q, (ChoiceQuestion, SelectQuestion, FillQuestion)) for q in problem.questions):
+                continue
+            if self.checkpoint:
+                self.checkpoint(f'Ручная проверка · задание {number}')
+            block = ProblemBlockID(course_id=course, block_id=BlockID.parse(problem.block_id).block_id, block_type='problem')
+            values = self.manual(number, problem)
+            if values is None:
+                continue
+            try:
+                resolutions = [self._manual_answer(q, v) for q, v in zip(problem.questions, values, strict=True)]
+                candidate = ProblemRunResult(block_id=problem.block_id, questions=problem.questions,
+                                             resolutions=resolutions, rejected_fill=problem.rejected_fill)
+                self._assemble(candidate, block)
+            except (IndexError, TypeError, ValueError):
+                problem.reason = 'Недопустимый набор ответов. Задание не отправлено.'
+                continue
+            if candidate.status != 'preview':
+                problem.reason = candidate.reason
+                continue
+            problem.resolutions = resolutions
+            problem.answers = candidate.answers
+            problem.status, problem.reason = 'preview', ''
+            self._submit_ready(report, problem, course)
+            if report.status == 'stopped':
+                return
 
     def _submit_ready(self, report: TestRunReport, result: ProblemRunResult, course: CourseID) -> None:
         if not self.submit or result.status != 'preview':
@@ -377,6 +441,8 @@ class PolyVSPTestRunner:
                         self._submit_ready(report, problem, course)
                         if report.status == 'stopped':
                             break
+            if self.submit and report.status == 'complete':
+                self._manual_round(report, course)
             logger.info('POLYVSP URL run: submit=%s, problems=%s, attempts=%s, status=%s',
                         self.submit, len(report.problems), report.attempts, report.status)
             return report

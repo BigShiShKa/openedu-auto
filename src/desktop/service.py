@@ -1,5 +1,6 @@
 """Desktop actions. Only Bridge is exposed to the bundled page."""
 
+import base64
 import hashlib
 import json
 import re
@@ -24,9 +25,12 @@ from src.openedu.auth import cookiejar_to_dict, dict_to_cookiejar
 from src.openedu.ids import CourseID
 from src.openedu.local_api_storage import DummyApiStorage
 from src.openedu.openedu import OpenEdu
+from src.openedu.questions.choice import ChoiceQuestion
 from src.openedu.questions.fill import FillQuestion
+from src.openedu.questions.select import SelectQuestion
 from src.providers.polyvsp.models import PolyVSPError
 from src.providers.polyvsp.security import validate_source_url
+from src.solvers.utils import extract_choice_from_id
 from src.ui.polyvsp import ReferenceImageDescriber, ReferenceSession
 
 
@@ -168,6 +172,7 @@ class Service:
         self.progress = {}
         self.lock = threading.Lock()
         self.condition = threading.Condition()
+        self._pictures = []
         self.answer = None
         self.cancelled = False
         self.paused = False
@@ -234,16 +239,76 @@ class Service:
             if self.cancelled:
                 raise Interrupted()
 
-    def _confirm(self, ready):
+    def _wait_for_review(self, kind, payload):
         with self.condition:
             self.answer = None
             self.progress["ticket"] = uuid.uuid4().hex
-            self.progress["review"] = [describe(p) for p in ready]
+            self.progress[kind] = payload
             self.condition.wait_for(lambda: self.cancelled or self.answer is not None)
-            self.progress.pop("review", None)
+            self.progress.pop(kind, None)
+            self.progress.pop("ticket", None)
             if self.cancelled:
                 raise Interrupted()
             return self.answer
+
+    def _confirm(self, ready):
+        self.progress["editable"] = all(
+            isinstance(q, (ChoiceQuestion, SelectQuestion, FillQuestion))
+            for p in ready
+            for q in p.questions
+        )
+        action = self._wait_for_review("review", [describe(p) for p in ready])
+        if action == "edit":
+            for problem in ready:
+                problem.status = "unresolved"
+                problem.answers = {}
+                problem.reason = "Выбрана ручная проверка."
+        return action is True
+
+    def _manual(self, number, problem):
+        fields = []
+        for q, r in zip(problem.questions, problem.resolutions, strict=True):
+            options = []
+            kind = "text"
+            ids = []
+            if isinstance(q, ChoiceQuestion):
+                options = q.options
+                ids = [extract_choice_from_id(oid)[1] for oid in q.ids]
+                kind = "checkbox" if q.multiple else "radio"
+            elif isinstance(q, SelectQuestion):
+                options = [text for text, _ in q.options]
+                ids = [oid for _, oid in q.options]
+                kind = "radio"
+            # Never preselect an unverified suggestion.
+            selected = []
+            if r.status == "resolved" and r.composed is not None:
+                value = r.composed[1]
+                values = value if isinstance(value, list) else [value]
+                selected = values if kind == "text" else [
+                    i for i, oid in enumerate(ids) if oid in values
+                ]
+            fields.append(
+                {
+                    "text": q.text,
+                    "kind": kind,
+                    "options": options,
+                    "selected": selected,
+                    "hint": r.answer if r.match.method == "manual_candidate" else [],
+                    "reason": r.reason,
+                    "images": bool(q.image_paths),
+                }
+            )
+        self._pictures = [q.image_paths for q in problem.questions]
+        response = self._wait_for_review(
+            "manual",
+            {
+                "number": number,
+                "fields": fields,
+                "reason": problem.reason,
+                "rejected": problem.rejected_fill,
+            },
+        )
+        return response if isinstance(response, list) else None
 
     def _queue(self, c, params, session):
         urls = selected_urls(c["id"], params["urls"])
@@ -275,6 +340,7 @@ class Service:
                 submit=mode != "preview",
                 review=mode,
                 confirm=self._confirm,
+                manual=self._manual,
                 checkpoint=self._checkpoint,
             )
             before = solver.stats.llm_calls
@@ -481,18 +547,51 @@ class Bridge:
         with s.condition:
             return {**s.progress, "paused": s.paused, "cancelled": s.cancelled}
 
-    def control(self, cmd, ticket=None):
+    def pictures(self, ticket, field):
+        s = self._s
+        with s.condition:
+            if (
+                not s.progress.get("manual")
+                or s.progress.get("ticket") != ticket
+                or type(field) is not int
+                or not 0 <= field < len(s._pictures)
+            ):
+                return []
+            paths = s._pictures[field]
+        images = []
+        for path in paths:
+            image = Path(path).resolve()
+            if image.parent != (Path(config.userdata_dir) / "codex_images").resolve():
+                continue
+            mime = {".png": "png", ".jpg": "jpeg", ".webp": "webp"}.get(image.suffix)
+            if mime and image.is_file() and image.stat().st_size <= 2 * 1024 * 1024:
+                images.append(
+                    f"data:image/{mime};base64,"
+                    + base64.b64encode(image.read_bytes()).decode()
+                )
+        return images
+
+    def control(self, cmd, ticket=None, values=None):
         s = self._s
         with s.condition:
             if cmd == "stop":
                 s.cancelled = True
             elif (
-                cmd in ("yes", "no")
+                cmd in ("yes", "no", "edit")
                 and s.progress.get("review")
                 and ticket == s.progress.get("ticket")
                 and s.answer is None
             ):
-                s.answer = cmd == "yes"
+                s.answer = "edit" if cmd == "edit" else cmd == "yes"
+            elif (
+                cmd in ("manual", "no")
+                and s.progress.get("manual")
+                and ticket == s.progress.get("ticket")
+                and s.answer is None
+            ):
+                s.answer = (
+                    values if cmd == "manual" and isinstance(values, list) else False
+                )
             elif cmd in ("pause", "resume"):
                 s.paused = cmd == "pause"
             s.condition.notify_all()

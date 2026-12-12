@@ -207,3 +207,24 @@ def test_checkbox_index_summary_must_confirm_all_mapped_labels():
     solver = PolyVSPSolver(data([('Q', 'Alpha<br>Beta<br>13')]))
     assert solver.solve(choice('Q', ['Alpha;', 'Gamma;', 'Beta.'], multiple=True))[1] == ['choice_0', 'choice_2']
     assert solver.resolve(choice('Q', ['Alpha;', 'Beta;', 'Gamma.'], multiple=True)).status == 'unresolved'
+
+
+@pytest.mark.parametrize('rows,options,expected', [
+    (['1980', '1980 г.'], ['1978 г.', '1980 г.'], 'choice_1'),
+    (['1980', 'А.Б. Иванов'], ['А.Б. Иванов', 'В.Г. Петров'], None),
+    (['1980', '1981 г.'], ['1980 г.', '1981 г.'], None),
+    (['1980', '1980 г.'], ['1980 г.', '1980'], None),
+    (['1980', 'А.Б. Иванов'], ['А.Б. Иванов', '1980'], None),
+    (['Иванов', 'Петров'], ['Иванов', 'Сидоров'], None),
+    (['1980', '1980 г.'], ['1980–1981 гг.', '1982 г.'], None),
+])
+def test_exact_conflict_requires_one_compatible_radio_answer(rows, options, expected):
+    solver = PolyVSPSolver(data([('Question', a) for a in rows]))
+    result = solver.resolve(choice('Question', options))
+    if expected:
+        assert result.composed == ('input_abc_1_1', expected)
+        assert result.answer == [options[int(expected[-1])]]
+        assert result.reason
+    else:
+        assert result.status == 'unresolved'
+    assert solver.resolve(choice('Question', options, multiple=True)).status == 'unresolved'

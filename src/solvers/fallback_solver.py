@@ -124,7 +124,7 @@ class FallbackSolver(AbstractSolver):
         results = [result for _, result in entries]
         start = 1 if isinstance(self.solvers[0], PolyVSPSolver) else 0
         for index in range(start, len(self.solvers)):
-            pending = [i for i, result in enumerate(results) if result.status != 'resolved']
+            pending = [i for i, result in enumerate(results) if result.status != 'resolved' and result.match.method != 'manual_candidate']
             if not pending:
                 break
             try:

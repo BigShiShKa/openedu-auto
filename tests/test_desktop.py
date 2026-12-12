@@ -4,7 +4,7 @@ import pytest
 import responses
 
 from src.automation.polyvsp_test_runner import PolyVSPTestRunner
-from src.desktop.service import course_id, discover, selected_urls
+from src.desktop.service import Service, course_id, discover, selected_urls
 from src.openedu.course import Chapter, Course
 from src.solvers.polyvsp_solver import PolyVSPSolver
 from tests.test_polyvsp.test_auto import (
@@ -259,3 +259,125 @@ def test_history_does_not_show_conflicting_candidate_as_answer():
         block_id="abc", resolutions=[Resolution(question="Q", answer=["unverified"])]
     )
     assert describe(item)["questions"][0]["answer"] == []
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "selection,expected", [([[1]], 2), (None, 1), ([[0, 1]], 1), ([[9]], 1)]
+)
+def test_manual_after_automatic(selection, expected, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    register_page(
+        wrapper(choice_html("Missing"))
+        + wrapper(choice_html("Known", block="bbb"), "bbb")
+    )
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(1, 1))
+
+    def manual(number, problem):
+        assert number == 1 and app.submit_answers.call_count == 1
+        assert problem.questions[0].options == ["B", "A"]
+        return selection
+
+    runner = PolyVSPTestRunner(
+        app, PolyVSPSolver(data([("Known", "A")])), submit=True, manual=manual
+    )
+    report = runner.run(URL)
+    assert report.attempts == expected
+    if expected == 2:
+        assert app.submit_answers.call_args.args[2] == {"input_abc_1_1": "choice_1"}
+        assert report.problems[0].resolutions[0].source == "Вручную"
+
+
+@responses.activate
+def test_manual_multifield_checkbox_and_fill():
+    content = (
+        choice_html("Select", multiple=True)
+        + '<p>Text</p><div class="wrapper-problem-response"><input type="text" id="input_abc_2_1" value=""></div>'
+    )
+    register_page(wrapper(content))
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(1, 1))
+    r = PolyVSPTestRunner(
+        app,
+        PolyVSPSolver(data([("Known", "A")])),
+        submit=True,
+        manual=lambda n, p: [[0, 1], "text"],
+    ).run(URL)
+    assert r.attempts == 1 and r.problems[0].answers == {
+        "input_abc_1_1[]": ["choice_0", "choice_1"],
+        "input_abc_2_1": "text",
+    }
+
+
+@responses.activate
+def test_ambiguous_name_requires_manual_selection():
+    register_page(wrapper(choice_html("Name", options=("А.Б. Иванов", "В.Г. Петров"))))
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(1, 1))
+    manual = Mock(return_value=None)
+    r = PolyVSPTestRunner(
+        app,
+        PolyVSPSolver(data([("Name", "1990"), ("Name", "А.Б. Иванов")])),
+        submit=True,
+        manual=manual,
+    ).run(URL)
+    assert manual.called and r.attempts == 0 and not app.submit_answers.called
+
+
+def test_bridge_accepts_each_manual_ticket_once(tmp_path, monkeypatch):
+    from src import config
+    from src.desktop.service import Bridge, Service
+
+    monkeypatch.setattr(config, "userdata_dir", str(tmp_path))
+    s = Service()
+    s.progress = {"manual": {"number": 4}, "ticket": "active"}
+    b = Bridge(s)
+    b.control("manual", "stale", [[1]])
+    b.control("yes", "active")
+    assert s.answer is None
+    b.control("manual", "active", [[2]])
+    b.control("manual", "active", [[0]])
+    assert s.answer == [[2]]
+
+
+@responses.activate
+@pytest.mark.parametrize("preview", [True, False])
+def test_manual_not_called_in_preview_or_after_bad_score(preview):
+    register_page(
+        wrapper(choice_html("Missing"))
+        + wrapper(choice_html("Known", block="bbb"), "bbb")
+    )
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(0, 1))
+    manual = Mock(side_effect=AssertionError())
+    PolyVSPTestRunner(
+        app, PolyVSPSolver(data([("Known", "A")])), submit=not preview, manual=manual
+    ).run(URL)
+    manual.assert_not_called()
+
+
+@responses.activate
+def test_edit_ready_selection_before_submit():
+    register_page(wrapper(choice_html("Known")))
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(1, 1))
+    service = object.__new__(Service)
+
+    def review(kind, payload):
+        app.submit_answers.assert_not_called()
+        if kind == "review":
+            assert service.progress["editable"]
+            return "edit"
+        assert kind == "manual"
+        assert payload["fields"][0]["selected"] == [1]
+        return [[0]]
+
+    service.progress = {}
+    service._wait_for_review = review
+    report = PolyVSPTestRunner(
+        app, PolyVSPSolver(data([("Known", "A")])), submit=True,
+        review="all", confirm=service._confirm, manual=service._manual,
+    ).run(URL)
+    assert report.attempts == 1
+    assert app.submit_answers.call_args.args[2] == {"input_abc_1_1": "choice_0"}
