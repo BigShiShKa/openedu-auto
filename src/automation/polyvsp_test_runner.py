@@ -1,0 +1,252 @@
+"""Resolve one OpenEdu vertical and submit only through explicit per-run opt-in."""
+
+import json
+import logging
+import math
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+from urllib.parse import unquote, urlsplit
+
+from bs4 import BeautifulSoup, Tag
+from requests import RequestException
+
+from errors import GenericOpenEduError, UnsupportedProblemType
+from src.openedu.ids import (
+    BlockID,
+    CourseID,
+    ProblemBlockID,
+    SequentialBlockID,
+    VerticalBlockID,
+)
+from src.openedu.openedu import OpenEdu
+from src.openedu.questions.choice import ChoiceQuestion
+from src.openedu.questions.fill import FillQuestion
+from src.openedu.questions.match.abstract_match import AbstractMatchQuestion
+from src.openedu.questions.question import Question
+from src.openedu.questions.select import SelectQuestion
+from src.openedu.utils import extract_quest_id, parse_page_url
+from src.providers.polyvsp.models import Resolution
+from src.solvers.utils import extract_choice_from_id
+
+logger = logging.getLogger(__name__)
+AnswerPayload = dict[str, str | list[str]]
+
+
+class Resolver(Protocol):
+    def resolve(self, question: Question) -> Resolution: ...
+
+
+@dataclass
+class ProblemRunResult:
+    block_id: str
+    status: Literal['preview', 'submitted', 'unresolved', 'skipped', 'incorrect', 'error'] = 'unresolved'
+    reason: str = ''
+    answers: AnswerPayload = field(default_factory=dict)
+    resolutions: list[Resolution] = field(default_factory=list)
+    score: float | None = None
+    total: float | None = None
+
+
+@dataclass
+class TestRunReport:
+    url: str
+    submit: bool = False
+    status: Literal['complete', 'blocked', 'stopped'] = 'complete'
+    reason: str = ''
+    problems: list[ProblemRunResult] = field(default_factory=list)
+    attempts: int = 0
+    elapsed: float = 0
+
+
+def parse_test_url(url: str) -> tuple[CourseID, SequentialBlockID, VerticalBlockID]:
+    """Validate the pasted URL before any login, network request or write."""
+    parts = urlsplit(url)
+    if (parts.scheme != 'https' or parts.hostname != 'apps.openedu.ru'
+            or parts.username is not None or parts.password is not None
+            or parts.port not in {None, 443} or parts.query or parts.fragment
+            or any(c.isspace() or c == '\\' for c in url)):
+        raise ValueError('Expected an HTTPS test URL on apps.openedu.ru without credentials or query')
+    path = unquote(parts.path).rstrip('/')
+    if not re.fullmatch(r'/learning/course/course-v1:[\w+]+/block-v1:[\w+]+\+type@sequential\+block@[\w-]+/block-v1:[\w+]+\+type@vertical\+block@[\w-]+', path):
+        raise ValueError('Expected a complete OpenEdu sequence/vertical URL')
+    course, seq, vert = parse_page_url('https://apps.openedu.ru' + path)
+    if seq.type != 'sequential' or vert.type != 'vertical' or seq.course_id != course or vert.course_id != course:
+        raise ValueError('Course and block IDs in the URL do not match')
+    return course, seq, vert
+
+
+def _number(value: object) -> float | None:
+    try:
+        result = float(str(value))
+    except (ValueError, TypeError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _closed_reason(wrapper: Tag, inner: BeautifulSoup) -> str:
+    score, total = _number(wrapper.get('data-problem-score')), _number(wrapper.get('data-problem-total-possible'))
+    if score is not None and total is not None and total > 0 and score >= total:
+        return 'Already fully solved according to the current server page'
+    allowed = _number(wrapper.get('data-attempts-allowed') or wrapper.get('data-max-attempts'))
+    used = _number(wrapper.get('data-attempts-used'))
+    if allowed is not None and used is not None and allowed > 0 and used >= allowed:
+        return 'No attempts remaining'
+    button = inner.select_one('button.submit, input.submit')
+    if button is None:
+        return 'Submit control is not available'
+    if ('disabled' in button.attrs or str(button.get('aria-disabled', '')).lower() == 'true'
+            or str(button.get('data-should-enable-submit-button', 'true')).lower() == 'false'):
+        return 'Server page has disabled submission'
+    return ''
+
+
+def _validated_field(question: Question, composed: tuple[str, str | list[str]], block: ProblemBlockID) -> tuple[str, str | list[str]]:
+    key, value = composed
+    if extract_quest_id(question.id) != block.block_id or key.removesuffix('[]') != question.id:
+        raise ValueError('Answer fields do not belong to this problem')
+    if isinstance(question, ChoiceQuestion):
+        options = {extract_choice_from_id(oid)[1] for oid in question.ids}
+        values = value if isinstance(value, list) else [value]
+        if not values or len(set(values)) != len(values) or any(v not in options for v in values):
+            raise ValueError('Invalid choice payload')
+        if question.multiple:
+            return question.id + '[]', values
+        if len(values) != 1:
+            raise ValueError('Single choice requires one selected option')
+        return question.id, values[0]
+    if isinstance(question, SelectQuestion):
+        if not isinstance(value, str) or value not in {oid for _, oid in question.options}:
+            raise ValueError('Invalid dropdown payload')
+    elif isinstance(question, FillQuestion):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError('Empty or invalid text payload')
+    elif isinstance(question, AbstractMatchQuestion):
+        if not isinstance(value, str):
+            raise TypeError('Invalid table payload')
+        cells = json.loads(value)['answer']
+        expected = [cell.id for row in question.table for cell in row if cell.value is None]
+        options = {oid for _, oid in question.options}
+        if (not isinstance(cells, dict) or set(cells) != set(expected) or len(expected) != len(set(expected))
+                or any(not isinstance(answers, list) or not answers or any(a not in options for a in answers)
+                       for answers in cells.values())):
+            raise ValueError('Incomplete table payload')
+    else:
+        raise UnsupportedProblemType(question.type)
+    return question.id, value
+
+
+class PolyVSPTestRunner:
+    def __init__(self, app: OpenEdu, resolver: Resolver, *, submit: bool = False,
+                 on_result: Callable[[Resolution], None] | None = None):
+        self.app, self.resolver, self.submit, self.on_result = app, resolver, submit, on_result
+
+    def _prepare(self, wrapper: Tag, course: CourseID) -> ProblemRunResult:
+        raw_id = str(wrapper.get('data-problem-id', ''))
+        result = ProblemRunResult(block_id=raw_id)
+        try:
+            parsed = BlockID.parse(raw_id)
+            if parsed.type != 'problem' or parsed.course_id != course or str(parsed) != raw_id:
+                raise ValueError('Problem does not belong to the requested course')
+            block = ProblemBlockID(course_id=course, block_id=parsed.block_id, block_type='problem')
+            inner = BeautifulSoup(str(wrapper.get('data-content', '')), 'html.parser')
+            reason = _closed_reason(wrapper, inner)
+            if reason:
+                result.status, result.reason = 'skipped', reason
+                return result
+            if inner.select_one('.problem img, .wrapper-problem-response img') is not None:
+                raise UnsupportedProblemType('Image-dependent question requires visual review')
+            # A problem header is UI context (often "Question 1"). Preserve the
+            # existing question parser but avoid prepending that heading to all
+            # source questions, which would change numeric facts during matching.
+            questions = self.app.parser.parse_problem(inner)
+            if not questions:
+                raise ValueError('No supported questions found')
+            unresolved: list[str] = []
+            for question in questions:
+                if not question.text.strip() or extract_quest_id(question.id) != block.block_id:
+                    raise ValueError('Missing question text or mismatched problem fields')
+                resolution = self.resolver.resolve(question)
+                result.resolutions.append(resolution)
+                if self.on_result:
+                    self.on_result(resolution)
+                if resolution.status != 'resolved' or resolution.composed is None:
+                    unresolved.append(resolution.reason or 'Unresolved question')
+                    continue
+                key, value = _validated_field(question, resolution.composed, block)
+                if key in result.answers:
+                    raise ValueError('Duplicate answer field')
+                result.answers[key] = value
+            if unresolved or len(result.answers) != len(questions):
+                result.reason = '; '.join(unresolved) or 'Incomplete problem payload'
+                result.answers = {}
+            else:
+                result.status = 'preview'
+        except (UnsupportedProblemType, ValueError, TypeError, KeyError, AttributeError) as error:
+            result.reason = f'Cannot prepare complete problem ({type(error).__name__})'
+            result.answers = {}
+        return result
+
+    def run(self, url: str) -> TestRunReport:
+        course, seq, target = parse_test_url(url)
+        report = TestRunReport(url=url, submit=self.submit)
+        started = time.monotonic()
+        try:
+            sequence = self.app._api.get_sequential_block(course, seq)
+            gating = sequence.get('gated_content') or {}
+            if (not isinstance(gating, dict) or gating.get('gated') is True
+                    or sequence.get('gated_sequence_paywall') is True
+                    or sequence.get('is_hidden_after_due') is True):
+                report.status, report.reason = 'blocked', 'Sequence access is restricted by the server'
+                return report
+            # Keep the existing parser's proctored-sequence exclusion. Never
+            # fetch the supplied vertical when the parser did not yield it.
+            selected = next((vert for vert in self.app.parser.parse_sequential_block_(sequence) if vert.id == target), None)
+            if selected is None:
+                report.status, report.reason = 'blocked', 'Vertical unavailable, absent from sequence, or proctored'
+                return report
+            self.app.storage.cache.pop(f'https://courses.openedu.ru/xblock/{target}', None)
+            page = self.app.get_vertical_page_html(target)
+            wrappers = BeautifulSoup(page, 'html.parser').select('div.problems-wrapper')
+            if not wrappers:
+                report.status, report.reason = 'blocked', 'No problem wrappers found; check login/access or source markup'
+                return report
+            seen: set[str] = set()
+            for wrapper in wrappers:
+                raw_id = str(wrapper.get('data-problem-id', ''))
+                if raw_id in seen:
+                    report.problems.append(ProblemRunResult(block_id=raw_id, status='skipped', reason='Duplicate problem wrapper'))
+                    continue
+                seen.add(raw_id)
+                result = self._prepare(wrapper, course)
+                report.problems.append(result)
+                if not self.submit or result.status != 'preview':
+                    continue
+                parsed = BlockID.parse(result.block_id)
+                block = ProblemBlockID(course_id=course, block_id=parsed.block_id, block_type='problem')
+                if report.attempts:
+                    time.sleep(1)
+                report.attempts += 1
+                try:
+                    score, total = self.app.submit_answers(course, block, result.answers, timeout=30, allow_redirects=False)
+                    result.score, result.total = _number(score), _number(total)
+                    if (result.score is None or result.total is None or result.total <= 0
+                            or result.score < 0 or result.score > result.total):
+                        raise ValueError('Unusable submission score')
+                    if result.score < result.total:
+                        result.status, result.reason = 'incorrect', 'Server did not award full score; stopped without retry'
+                        report.status, report.reason = 'stopped', result.reason
+                        break
+                    result.status = 'submitted'
+                except (RequestException, GenericOpenEduError, ValueError, TypeError, KeyError) as error:
+                    result.status = 'error'
+                    result.reason = f'Submission outcome uncertain ({type(error).__name__}); no automatic retry'
+                    report.status, report.reason = 'stopped', result.reason
+                    break
+            logger.info('POLYVSP URL run: submit=%s, problems=%s, attempts=%s, status=%s',
+                        self.submit, len(report.problems), report.attempts, report.status)
+            return report
+        finally:
+            report.elapsed = time.monotonic() - started

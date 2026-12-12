@@ -75,8 +75,9 @@ class OpenEdu:
         """Tell OpenEdu that you have visited the page"""
         self._api.publish_completion(course_id, block_id)
 
-    def submit_answers(self, course_id: CourseID, blk: ProblemBlockID, answers: dict[str, str | list[str]]):
-        return self._api.problem_check(course_id, blk, answers)
+    def submit_answers(self, course_id: CourseID, blk: ProblemBlockID, answers: dict[str, str | list[str]], *,
+                       timeout: float | None = None, allow_redirects: bool = True):
+        return self._api.problem_check(course_id, blk, answers, timeout=timeout, allow_redirects=allow_redirects)
 
     def inject_csrf(self, csrftoken: str):
         """Set `csrftoken` cookie"""

@@ -1,7 +1,9 @@
 import logging
+import math
 import time
 import urllib.parse
 from json import JSONDecodeError
+from typing import Any
 
 from requests import Session
 
@@ -65,10 +67,11 @@ class OpenEduAPI:
             self.auth.refresh()
             r = self.session.get(url, headers=hdrs)
             if r.status_code == 401:
-                raise Exception("Unauthorized even after refresh")
+                raise Unauthorized("Unauthorized even after refresh")
+        r.raise_for_status()
         json_result = r.json()
         if 'developer_message' in json_result:
-            raise Exception(json_result['developer_message'])
+            raise GenericOpenEduError('sequence_unavailable', 'OpenEdu did not provide access to this sequence')
         return json_result
 
     @ensure_login
@@ -107,7 +110,8 @@ class OpenEduAPI:
         self.api_storage.mark_block_as_completed(html_block_id)
 
     @ensure_login
-    def problem_check(self, course_id: CourseID, blk: ProblemBlockID, answers: dict[str, str]):
+    def problem_check(self, course_id: CourseID, blk: ProblemBlockID, answers: dict[str, str | list[str]], *,
+                      timeout: float | None = None, allow_redirects: bool = True):
         logging.info(f"Checking answer: {answers}")
         url = f"https://courses.openedu.ru/courses/course-v1:{course_id}/xblock/{blk}/handler/xmodule_handler/problem_check"
 
@@ -123,7 +127,14 @@ class OpenEduAPI:
 
         if not config.config.get('restrict-actions'):
             print(f"[POST] {answers}")
-            r = self.session.post(url, headers=hdrs, data=answers)
+            post_options: dict[str, Any] = {}
+            if timeout is not None:
+                post_options['timeout'] = timeout
+            if not allow_redirects:
+                post_options['allow_redirects'] = False
+            r = self.session.post(url, headers=hdrs, data=answers, **post_options)
+            if not allow_redirects and not 200 <= r.status_code < 300:
+                raise GenericOpenEduError('submission_rejected', 'OpenEdu did not accept the answer request')
             logging.debug(f"Response status: {r.status_code}")
             r.raise_for_status()
             # Answer state in any cached vertical may now be stale.
@@ -132,12 +143,19 @@ class OpenEduAPI:
                     del self.api_storage.cache[cached_url]
                     self._html_fetched_at.pop(cached_url, None)
             try:
-                current = r.json()['current_score']
-                maxscore = r.json()['total_possible']
+                submission = r.json()
+                if submission.get('error') or submission.get('success') is False:
+                    raise GenericOpenEduError('submission_rejected', 'OpenEdu returned a submission error')
+                current = submission['current_score']
+                maxscore = submission['total_possible']
                 print(f"{current}/{maxscore}")
             except KeyError as e:
                 logging.warning(e)
                 return 0, 0
+            if (type(current) not in {int, float} or type(maxscore) not in {int, float}
+                    or not math.isfinite(current) or not math.isfinite(maxscore)
+                    or maxscore < 0 or not 0 <= current <= maxscore):
+                raise GenericOpenEduError('invalid_score', 'OpenEdu returned an invalid score')
             if maxscore > 0 and current >= maxscore:
                 self.api_storage.mark_block_as_completed(blk)
             return current, maxscore
