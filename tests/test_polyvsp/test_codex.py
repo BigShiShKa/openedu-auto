@@ -1,15 +1,18 @@
 import json
 import subprocess
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 import responses
 
 from errors import NoSolutionFoundError
 from src import config
-from src.automation.polyvsp_test_runner import PolyVSPTestRunner
+from src.automation.polyvsp_test_runner import PolyVSPTestRunner, ProblemRunResult
+from src.desktop.service import Bridge, Service
 from src.openedu.questions.fill import FillQuestion
+from src.openedu.questions.select import SelectQuestion
+from src.providers.polyvsp.models import Resolution, SessionStats
 from src.solvers.codex_solver import CodexSolver
 from src.ui.solver_utils import build_polyvsp_solver, pick_solver_from_config
 from tests.test_polyvsp.test_auto import (
@@ -40,6 +43,40 @@ def fake_cli(output, calls):
         Path(args[args.index('--output-last-message') + 1]).write_text(json.dumps({'items': output if isinstance(output, list) else [output]}), encoding='utf-8')
         return subprocess.CompletedProcess(args, 0, stdout='', stderr='')
     return run
+
+
+def test_review_drafts_use_table_context_without_confirming(codex_env):
+    service = Service()
+    bridge = Bridge(service)
+    stats = SessionStats()
+    titles = ["Строка 1 · Слева", "Строка 1 · Справа"]
+    problem = ProblemRunResult(
+        block_id="abc", table_headers=["Слева", "Справа"], table_prompt="Общий вопрос",
+        questions=[SelectQuestion(id=f"input_abc_{i}_1", text=title,
+                                  options=[("A", "a"), ("B", "b")])
+                   for i, title in enumerate(titles, 1)],
+        resolutions=[Resolution(question=title) for title in titles],
+    )
+    events = []
+
+    def wait(kind, payload):
+        service.progress = {kind: payload, "ticket": "current"}
+        assert bridge.suggest("previous").get("error")
+        draft = bridge.suggest("current")
+        assert [x["value"] for x in draft["drafts"]] == [[1], None]
+        assert service.answer is None and not problem.answers
+        assert bridge.suggest("current") == draft
+        return False
+
+    service._wait_for_review = Mock(side_effect=wait)
+    with patch('subprocess.run', side_effect=fake_cli(
+        [response(["B"]), dict(response(["Outside the list"]), id=1)], events
+    )):
+        assert service._manual(1, problem, stats=stats) is None
+    assert len(events) == stats.llm_calls == 1
+    assert 'Общий вопрос' in events[0][1]["input"]
+    assert all(title in events[0][1]["input"] for title in titles)
+    assert service._draft_problem is None
 
 
 def test_codex_maps_reordered_options_and_reuses_cache(codex_env):

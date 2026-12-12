@@ -1050,6 +1050,8 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
       modal('Ручная проверка',`<p>${esc(x.title)} · Задание № ${job.number}</p>
         <div id="manualBody">${fields}</div>
         ${job.rejected?'<p class="danger">Уже получено 0 баллов за «'+esc(job.rejected)+'». Повтор исключён.</p>':''}
+        <div id="codexDraft" aria-live="polite"></div>
+        <button id="suggest" type="button" title="Использует лимит Codex по нажатию">Предложить ответы через Codex</button>
         <small id="manualNote">Все поля этого задания отправятся вместе. Подтверждение расходует попытку OpenEdu.</small>
         <div class="row"><button id="omit">Пропустить</button><button id="approve" class="primary" disabled>Подтвердить и отправить</button></div>`);
       m.onclose=()=>{api.control('no',x.ticket);m.onclose=null};
@@ -1062,8 +1064,57 @@ ${baseInput(current.base)}${toggle()}<strong>Отправка ответов</st
         if (field.kind === 'text') return $('manualText' + i).value.trim();
         return [...m.querySelectorAll('input[name=field' + i + ']:checked')].map(e => Number(e.value));
       });
+      let drafting = false;
       const validate=()=>{const values=read();
-        $('approve').disabled=waitingImages>0 || values.some(value=>!value.length || value===job.rejected);
+        $('approve').disabled=drafting || waitingImages>0 || values.some(value=>!value.length || value===job.rejected);
+      };
+      const suggest = $('suggest');
+      const draftStatus = $('codexDraft');
+      suggest.onclick = async () => {
+        drafting = suggest.disabled = true;
+        draftStatus.textContent = 'Codex готовит черновик…';
+        validate();
+        try {
+          const result = await api.suggest(x.ticket);
+          if (!suggest.isConnected || !m.open) return;
+          if (result.error) {
+            draftStatus.textContent = result.error;
+            suggest.disabled = false;
+            return;
+          }
+          const current = read();
+          const notes = [];
+          let filled = 0;
+          result.drafts.forEach(({value, reason}, i) => {
+            const field = job.fields[i];
+            if (value === null || !value.length) return;
+            const answer = field.kind === 'text' ? value : value.map(j => field.options[j]).join(' · ');
+            notes.push(`<p><strong>${esc(field.text || 'Пункт ' + (i + 1))}</strong><br>
+              ${esc(answer)}${reason ? '<br><small>' + esc(reason) + '</small>' : ''}</p>`);
+            if (current[i].length || value === job.rejected) return;
+            if (table) {
+              $('tableField' + i).value = String(value[0]);
+            } else if (field.kind === 'text') {
+              $('manualText' + i).value = value;
+            } else {
+              m.querySelectorAll('input[name=field' + i + ']').forEach(input => {
+                input.checked = value.includes(Number(input.value));
+              });
+            }
+            filled++;
+          });
+          draftStatus.innerHTML = notes.length
+            ? `<details><summary>Черновик Codex · заполнено ${filled} из ${job.fields.length} полей. Проверьте ответы.</summary>${notes.join('')}</details>`
+            : 'Codex не предложил варианты. Можно заполнить задание вручную.';
+        } catch {
+          if (suggest.isConnected) {
+            draftStatus.textContent = 'Не удалось получить черновик Codex.';
+            suggest.disabled = false;
+          }
+        } finally {
+          drafting = false;
+          if (suggest.isConnected && m.open) validate();
+        }
       };
       $('manualBody').oninput=validate;
       $('approve').onclick=()=>{validate();if(!$('approve').disabled)decide('manual',read())};

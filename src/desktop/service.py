@@ -13,7 +13,12 @@ from urllib.parse import unquote, urlsplit
 
 from requests import RequestException
 
-from errors import GenericOpenEduError, ReloginReceived, Unauthorized
+from errors import (
+    GenericOpenEduError,
+    NoSolutionFoundError,
+    ReloginReceived,
+    Unauthorized,
+)
 from src import config
 from src.auth_providers.urfu import login_urfu
 from src.automation.polyvsp_test_runner import (
@@ -34,6 +39,7 @@ from src.openedu.questions.fill import FillQuestion
 from src.openedu.questions.select import SelectQuestion
 from src.providers.polyvsp.models import PolyVSPError
 from src.providers.polyvsp.security import validate_source_url
+from src.solvers.codex_solver import CodexSolver
 from src.solvers.utils import extract_choice_from_id
 from src.ui.polyvsp import ReferenceImageDescriber, ReferenceSession
 
@@ -177,6 +183,9 @@ class Service:
         self.lock = threading.Lock()
         self.condition = threading.Condition()
         self._pictures = []
+        self._draft_pending = False
+        self._draft_problem = None
+        self._draft_stats = None
         self.answer = None
         self.cancelled = False
         self.paused = False
@@ -249,7 +258,9 @@ class Service:
             self.answer = None
             self.progress["ticket"] = uuid.uuid4().hex
             self.progress[kind] = payload
-            self.condition.wait_for(lambda: self.cancelled or self.answer is not None)
+            self.condition.wait_for(
+                lambda: (self.cancelled or self.answer is not None) and not self._draft_pending
+            )
             self.progress.pop(kind, None)
             self.progress.pop("ticket", None)
             if self.cancelled:
@@ -270,7 +281,7 @@ class Service:
                 problem.reason = "Выбрана ручная проверка."
         return action is True
 
-    def _manual(self, number, problem):
+    def _manual(self, number, problem, *, stats=None):
         fields = []
         for q, r in zip(problem.questions, problem.resolutions, strict=True):
             options = []
@@ -306,17 +317,21 @@ class Service:
                 }
             )
         self._pictures = [q.image_paths for q in problem.questions]
-        response = self._wait_for_review(
-            "manual",
-            {
-                "number": number,
-                "fields": fields,
-                "reason": problem.reason,
-                "rejected": problem.rejected_fill,
-                "table_headers": problem.table_headers,
-                "table_prompt": problem.table_prompt,
-            },
-        )
+        self._draft_problem, self._draft_stats = problem, stats
+        try:
+            response = self._wait_for_review(
+                "manual",
+                {
+                    "number": number,
+                    "fields": fields,
+                    "reason": problem.reason,
+                    "rejected": problem.rejected_fill,
+                    "table_headers": problem.table_headers,
+                    "table_prompt": problem.table_prompt,
+                },
+            )
+        finally:
+            self._draft_problem = self._draft_stats = None
         return response if isinstance(response, list) else None
 
     def _queue(self, c, params, session):
@@ -349,7 +364,7 @@ class Service:
                 submit=mode != "preview",
                 review=mode,
                 confirm=self._confirm,
-                manual=self._manual,
+                manual=lambda number, problem: self._manual(number, problem, stats=solver.stats),
                 checkpoint=self._checkpoint,
             )
             before = solver.stats.llm_calls
@@ -604,6 +619,55 @@ class Bridge:
         s = self._s
         with s.condition:
             return {**s.progress, "paused": s.paused, "cancelled": s.cancelled}
+
+    def suggest(self, ticket):
+        s = self._s
+        with s.condition:
+            problem = s._draft_problem
+            if (
+                problem is None or s.cancelled or s.answer is not None
+                or not s.progress.get("manual") or s.progress.get("ticket") != ticket
+            ):
+                return {"error": "Окно проверки уже закрыто."}
+            if s._draft_pending:
+                return {"error": "Codex уже готовит черновик."}
+            fields = s.progress["manual"]["fields"]
+            s._draft_pending = True
+        model = None
+        try:
+            model = CodexSolver()
+            entries = []
+            for question, resolution in zip(problem.questions, problem.resolutions, strict=True):
+                record = resolution.match.record
+                references = [{"question": record.question, "answer": record.raw_answer}] if record else []
+                entries.append((question, references))
+            prompt = (problem.table_prompt or "Сопоставьте отдельные пункты задания с вариантами.")
+            if problem.table_headers:
+                prompt += "\nСтолбцы: " + " | ".join(problem.table_headers)
+            items = model.batch(entries, group_prompt=prompt if len(entries) > 1 else None)
+            drafts = []
+            for (question, _), field, item in zip(entries, fields, items, strict=True):
+                value = None
+                if item and item.status == "resolved":
+                    try:
+                        model.compose_response(question, item)
+                    except (NoSolutionFoundError, ValueError):
+                        pass
+                    else:
+                        if field["kind"] == "text":
+                            value = item.answers[0].strip()
+                        else:
+                            value = [field["options"].index(answer) for answer in item.answers]
+                drafts.append({"value": value, "reason": item.reason if item else ""})
+            return {"drafts": drafts}
+        except (NoSolutionFoundError, OSError, ValueError):
+            return {"error": "Codex не вернул черновик. Проверьте вход в Codex и доступный лимит."}
+        finally:
+            with s.condition:
+                if model is not None and s._draft_stats is not None:
+                    s._draft_stats.llm_calls += model.request_count
+                s._draft_pending = False
+                s.condition.notify_all()
 
     def pictures(self, ticket, field):
         s = self._s
