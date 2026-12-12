@@ -5,3 +5,4 @@ openai~=2.38.0
 pydantic~=2.10.6
 fuzzywuzzy~=0.18.0
 responses~=0.25.7
+rapidfuzz~=3.14.0
