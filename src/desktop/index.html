@@ -821,7 +821,8 @@
     function issueText(issue) {
       const reason=reasonText(issue.reason);
       const title=labels[issue.status] || 'Нужна проверка';
-      return (issue.number ? '№ '+issue.number+' · ' : '') + title + (reason ? ' — '+reason : '');
+      const score = issue.total && issue.score != null ? ' · ' + issue.score + '/' + issue.total + ' баллов' : '';
+      return (issue.number ? '№ '+issue.number+' · ' : '') + title + score + (reason ? ' — '+reason : '');
     }
     function courseIssues() {
       const tests=current.tests.map((t,i)=>({t,i})).filter(({t})=>!t.trainer && t.progress?.issues.length);

@@ -106,6 +106,13 @@ def _closed_reason(wrapper: Tag, inner: BeautifulSoup) -> str:
         return 'Already fully solved according to the current server page'
     allowed = _number(wrapper.get('data-attempts-allowed') or wrapper.get('data-max-attempts'))
     used = _number(wrapper.get('data-attempts-used'))
+    if allowed is None and used is not None:
+        feedback = inner.select_one('.submission-feedback')
+        if feedback is not None:
+            count = re.match(r'You have used (\d+) of (\d+) attempts?\b',
+                             feedback.get_text(' ', strip=True), re.IGNORECASE)
+            if count and int(count[1]) == used:
+                allowed = int(count[2])
     if allowed is not None and used is not None and allowed > 0 and used >= allowed:
         return 'No attempts remaining'
     button = inner.select_one('button.submit, input.submit')
@@ -244,6 +251,10 @@ class PolyVSPTestRunner:
             reason = _closed_reason(wrapper, inner)
             if reason:
                 result.status, result.reason = 'skipped', reason
+                score = _number(wrapper.get('data-problem-score'))
+                total = _number(wrapper.get('data-problem-total-possible'))
+                if score is not None and total is not None and total > 0 and 0 <= score <= total:
+                    result.score, result.total = score, total
                 return result
             # OpenEdu inserts a loading GIF in the math preview of plain text fields.
             for spinner in inner.select('.equation img.loading[src]'):
@@ -328,6 +339,20 @@ class PolyVSPTestRunner:
                         result.resolutions.append(Resolution(question=title, source='Ручная проверка'))
                     return result
                 questions[0] = questions[0].model_copy(update={'image_paths': paths})
+            if len(questions) > 1 and all(isinstance(q, SelectQuestion) for q in questions):
+                if any(extract_quest_id(q.id) != block.block_id for q in questions):
+                    result.reason = 'Поля ответа не принадлежат этому заданию.'
+                    return result
+                result.manual_only = True
+                result.reason = 'Проверьте все пункты задания перед общей отправкой.'
+                result.questions = [
+                    q if q.text.strip() else q.model_copy(update={'text': f'Пункт {i}'})
+                    for i, q in enumerate(questions, 1)
+                ]
+                result.resolutions = [
+                    Resolution(question=q.text, source='Ручная проверка') for q in result.questions
+                ]
+                return result
             resolve = self.resolver.resolve_primary if isinstance(self.resolver, FallbackSolver) else self.resolver.resolve
             for question in questions:
                 if not question.text.strip() and not question.image_paths:

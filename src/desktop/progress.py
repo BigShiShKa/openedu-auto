@@ -16,7 +16,10 @@ def update_test(test, entry):
         ):
             correct += 1
         elif kind not in ("preview", "untouched"):
-            issues.append({"number": i, "status": kind, "reason": reason})
+            issue = {"number": i, "status": kind, "reason": reason}
+            if row.get("score") is not None and row.get("total"):
+                issue.update(score=row["score"], total=row["total"])
+            issues.append(issue)
     if status != "complete":
         issues.insert(0, {"number": None, "status": status, "reason": entry["reason"]})
     elif not rows:

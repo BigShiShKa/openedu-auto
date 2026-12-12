@@ -108,7 +108,9 @@ class OpenEduParser:
                     q = self.parse_question(question_tag, prepend)
                     questions.append(q)
                     prepend = default_prepend.copy()
-                elif question_tag.name == 'p':
+                elif question_tag.name == 'p' and not question_tag.find_parent(
+                    'div', class_='wrapper-problem-response'
+                ):
                     p_text = question_tag.text.strip()
                     if p_text:
                         prepend.append(p_text)

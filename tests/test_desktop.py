@@ -457,3 +457,66 @@ def test_table_dropdowns_keep_per_cell_options(complete):
     else:
         assert result.attempts == 0
         app.submit_answers.assert_not_called()
+
+@responses.activate
+def test_closed_partial_dropdowns_are_skipped_and_open_group_requires_review():
+    from src.solvers.fallback_solver import FallbackSolver
+
+    def field(block, n, label):
+        return (
+            f'<div class="wrapper-problem-response"><p>{label}</p>'
+            f'<select id="input_{block}_{n}_1"><option value="default">Choose</option>'
+            '<option value="a">A</option><option value="b">B</option></select></div>'
+        )
+
+    closed = wrapper(
+        field("abc", 1, "Closed")
+        + '<div class="submission-feedback">You have used 2 of 2 attempts</div>',
+        closed=True,
+        score=4,
+        total=6,
+    )
+    closed = closed.replace("data-content=", 'data-attempts-used="2" data-content=')
+    opened = wrapper(
+        "<p>Instructions</p>"
+        + field("bbb", 1, "First item")
+        + field("bbb", 2, "Second item"),
+        "bbb",
+    )
+    register_page(closed + opened)
+    app = app_for_test()
+    app.submit_answers = Mock(return_value=(2, 2))
+    # Even available reference answers and a fallback cannot trigger auto-submission.
+    solver = FallbackSolver(
+        [
+            PolyVSPSolver(
+                data([("Instructions First item", "A"), ("Second item", "B")])
+            ),
+            Mock(),
+        ]
+    )
+    solver.resolve_primary = Mock(side_effect=AssertionError())
+    solver.resolve_remaining = Mock(side_effect=AssertionError())
+
+    def review(number, problem):
+        app.submit_answers.assert_not_called()
+        assert number == 2
+        assert [q.text for q in problem.questions] == [
+            "Instructions\nFirst item",
+            "Second item",
+        ]
+        return [[0], [1]]
+
+    result = PolyVSPTestRunner(app, solver, submit=True, manual=review).run(URL)
+    first, second = result.problems
+    assert (first.status, first.reason, first.score, first.total) == (
+        "skipped",
+        "No attempts remaining",
+        4,
+        6,
+    )
+    assert second.status == "submitted" and result.attempts == 1
+    assert app.submit_answers.call_args.args[2] == {
+        "input_bbb_1_1": "a",
+        "input_bbb_2_1": "b",
+    }
