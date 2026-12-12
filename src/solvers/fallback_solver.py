@@ -87,7 +87,7 @@ class FallbackSolver(AbstractSolver):
                                                   'reason': '; '.join(reasons)})
                 self.stats.llm_answers += 1
                 break
-            except (NoSolutionFoundError, UnsupportedProblemType, ConfigError, OpenAIError, KeyError) as error:
+            except (NoSolutionFoundError, UnsupportedProblemType, ConfigError, OpenAIError, KeyError, ValueError, TypeError) as error:
                 # Provider/SDK messages may contain keys or request headers.
                 reasons.append(f'{type(candidate).__name__} unavailable ({type(error).__name__})')
         if result.status != 'resolved':

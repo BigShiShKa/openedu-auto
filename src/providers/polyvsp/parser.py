@@ -70,7 +70,8 @@ class PolyVSPParser:
                     invalid += 1
                     continue
                 record = Record(question=question, normalized_question=normalize(question), raw_answer=raw,
-                                answers=answers, question_html=str(q), answer_html=str(a),
+                                answers=answers, normalized_answers=[normalize(value) for value in answers],
+                                question_html=str(q), answer_html=str(a),
                                 question_images=qi, answer_images=ai, source_url=url, row=index,
                                 links=list(dict.fromkeys(urljoin(url, str(n['href'])) for n in a.select('a[href]')
                                                         if urlsplit(urljoin(url, str(n['href']))).scheme in {'https', 'http'})))

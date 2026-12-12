@@ -43,13 +43,15 @@ class PolyVSPStorage:
             raise CacheError('POLYVSP cache cannot be read or decoded') from None
         try:
             payload = envelope['data']
-            if envelope['version'] != self.version or envelope['sha256'] != hashlib.sha256(_canonical(payload)).hexdigest():
+            if (type(envelope['version']) is not int or envelope['version'] != self.version
+                    or envelope['sha256'] != hashlib.sha256(_canonical(payload)).hexdigest()):
                 raise ValueError('Cache version or checksum mismatch')
             data = CourseData.model_validate(payload, strict=True)
             if data.source_url != validate_source_url(url) or not data.records:
                 raise ValueError('Wrong cache source or empty records')
             for record in data.records:
                 if (record.source_url != data.source_url or record.normalized_question != normalize(record.question)
+                        or record.normalized_answers != [normalize(value) for value in record.answers]
                         or not record.normalized_question or (not record.answers and not record.answer_images)):
                     raise ValueError('Invalid cached record')
             return data.model_copy(update={'from_cache': True, 'stale': not self.is_fresh(data)})

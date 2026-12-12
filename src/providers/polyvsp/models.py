@@ -28,6 +28,7 @@ class Record(Model):
     normalized_question: str
     raw_answer: str
     answers: list[str]
+    normalized_answers: list[str] = Field(default_factory=list)
     question_html: str = ''
     answer_html: str = ''
     question_images: list[str] = Field(default_factory=list)

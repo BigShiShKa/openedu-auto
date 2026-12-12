@@ -1,5 +1,6 @@
 """Bounded HTTP with per-hop URL checks, robots policy and gentle pacing."""
 
+import math
 import time
 from typing import Self
 from urllib.parse import urljoin, urlsplit
@@ -16,7 +17,8 @@ class PolyVSPClient:
 
     def __init__(self, *, timeout: float = 20, retries: int = 2, min_interval: float = 1,
                  session: requests.Session | None = None):
-        if timeout <= 0 or not 0 <= retries <= 5 or min_interval < 0:
+        if (not math.isfinite(timeout) or timeout <= 0 or not 0 <= retries <= 5
+                or not math.isfinite(min_interval) or min_interval < 0):
             raise ValueError('Invalid HTTP timeout, retries or interval')
         self.timeout, self.retries, self.min_interval = timeout, retries, min_interval
         self.session = session or requests.Session()
