@@ -1,6 +1,6 @@
 from abc import abstractmethod, ABC
 
-from errors import NoSolutionFoundError
+from errors import NoSolutionFoundError, UnsupportedProblemType
 from src.openedu.questions.choice import ChoiceQuestion
 from src.openedu.questions.crossword import Crossword
 from src.openedu.questions.fill import FillQuestion
@@ -28,7 +28,7 @@ class AbstractSolver(ABC):
             return self.solve_new_match(question)
         elif isinstance(question, Crossword):
             return self.solve_crossword(question)
-        raise NotImplementedError(f"Unsupported question type: {type(question)}")
+        raise UnsupportedProblemType(f"Unsupported question type: {type(question)}")
 
     @abstractmethod
     def solve_choice(self, question: ChoiceQuestion) -> tuple[str, str | list[str]]:

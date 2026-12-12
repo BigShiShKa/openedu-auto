@@ -19,16 +19,20 @@ def get_most_common_solution(solutions: list[tuple[str, list[str]]]) -> tuple[st
     for taskid, ans_list in solutions:
         ans_variatns.append(ans_list)
 
+    if not solutions:
+        raise NoSolutionFoundError("No solutions to negotiate")
     taskid = solutions[0][0]
+    if any(tid != taskid for tid, _ in solutions):
+        raise NoSolutionFoundError("Consensus failed: different question IDs")
 
     counts: dict[str, int] = defaultdict(int)
     for variant in ans_variatns:
-        for opt in variant:
+        for opt in set(variant):
             counts[opt] += 1
 
     most_common_variants = []
     for option, count in counts.items():
-        if count >= n_solvers - 1:  # all except one
+        if count > n_solvers // 2:
             most_common_variants.append(option)
 
     return taskid, most_common_variants
@@ -48,7 +52,7 @@ def merge_tables(solutions: list):
         # json error may occur here
         if ans_keys is None:
             ans_keys = sorted(ans_dict.keys())
-        elif len(ans_keys) != len(ans_dict):
+        elif ans_keys != sorted(ans_dict):
             raise NoSolutionFoundError("Consensus failed: solutions have different number of keys")
 
         for key in ans_keys:
@@ -58,10 +62,11 @@ def merge_tables(solutions: list):
     for key in ans_keys or []:
         answers_distribution = summed_table[key]
         for cell_val, count in answers_distribution.items():
-            if count >= len(solutions) - 1:  # all except one
+            if count > len(solutions) // 2:
                 final[key] = json.loads(cell_val)
 
-    assert task_id is not None
+    if task_id is None or (ans_keys and len(final) != len(ans_keys)):
+        raise NoSolutionFoundError("Consensus failed: table has unresolved cells")
     return task_id, json.dumps({"answer": final}, sort_keys=True)
 
 

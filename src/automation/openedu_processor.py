@@ -67,7 +67,7 @@ class OpenEduProcessor(ABC):
                 self.process_problem(course_id, problem, process_solved=process_solved)
         except UnsupportedProblemType as e:
             logging.error(f"Unsupported problem type: {e}")
-            self.app.skip_forever(blkid)
+            return
         except NoSolutionFoundError as e:
             logging.error(f"No solution found: {e}")
             return  # do not mark as complete, so we can come back later

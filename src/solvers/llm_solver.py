@@ -1,4 +1,3 @@
-import datetime
 import json
 import logging
 import os.path
@@ -50,16 +49,16 @@ class LLMSolver(AbstractSolver, ABC):
         if query not in self._cache:
             logging.debug("Question was not in cache")
 
-            now = datetime.datetime.now().timestamp()
+            now = time.monotonic()
             delta = now - self.last_described
             if delta < self.interval_sec:
-                time.sleep(delta)
+                time.sleep(self.interval_sec - delta)
+            self.last_described = time.monotonic()
             raw_result = self.make_gpt_request(query, sysprompt=sysprompt, _json=_json)
             result = raw_result
             if not _json:
                 result = striplines(raw_result.strip())
             self.cache_set(query, result)
-            self.last_described = now
         else:
             logging.debug("Picking LLM answer from cache")
         return self.cache_get(query)

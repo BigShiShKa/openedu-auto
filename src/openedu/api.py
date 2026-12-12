@@ -1,4 +1,5 @@
 import logging
+import time
 import urllib.parse
 from json import JSONDecodeError
 
@@ -42,6 +43,7 @@ class OpenEduAPI:
         self.auth = OpenEduAuth()
         self.session = self.auth.session
         self.refreshed = False
+        self._html_fetched_at: dict[str, float] = {}
 
     @ensure_login
     def get_sequential_block(self, course_id: CourseID, block_id: SequentialBlockID):
@@ -123,7 +125,12 @@ class OpenEduAPI:
             print(f"[POST] {answers}")
             r = self.session.post(url, headers=hdrs, data=answers)
             logging.debug(f"Response status: {r.status_code}")
-            self.api_storage.mark_block_as_completed(blk)
+            r.raise_for_status()
+            # Answer state in any cached vertical may now be stale.
+            for cached_url in list(self.api_storage.cache):
+                if cached_url.startswith('https://courses.openedu.ru/xblock/'):
+                    del self.api_storage.cache[cached_url]
+                    self._html_fetched_at.pop(cached_url, None)
             try:
                 current = r.json()['current_score']
                 maxscore = r.json()['total_possible']
@@ -131,6 +138,8 @@ class OpenEduAPI:
             except KeyError as e:
                 logging.warning(e)
                 return 0, 0
+            if maxscore > 0 and current >= maxscore:
+                self.api_storage.mark_block_as_completed(blk)
             return current, maxscore
         else:
             logging.debug(f"False answer check {answers}")
@@ -182,12 +191,17 @@ class OpenEduAPI:
 
     @ensure_login
     def get(self, url, is_json=False):
-        if url not in self.api_storage.cache:
+        html_expired = not is_json and (
+            url not in self._html_fetched_at or time.monotonic() - self._html_fetched_at[url] >= 300
+        )
+        if url not in self.api_storage.cache or html_expired:
             r = self.session.get(url)
+            r.raise_for_status()
             if is_json:
                 self.api_storage.cache[url] = r.json()
             else:
                 self.api_storage.cache[url] = r.text
+                self._html_fetched_at[url] = time.monotonic()
             self.api_storage.save()
         return self.api_storage.cache[url]
 

@@ -39,9 +39,9 @@ class OpenEduAutoSolver(OpenEduProcessor):
 
         got, total = self.app.submit_answers(course_id, new_block_id, answers)
         logging.info(f"Solved ({got}/{total})")
-        self.app.mark_block_as_completed(new_block_id)
-        if got < total:
+        if total <= 0 or got < total:
             raise WrongAnswer(quest_id, answers)
+        self.app.mark_block_as_completed(new_block_id)
 
     def solve_by_url(self, url: str):
         course_id, seq, ver = parse_page_url(url)
