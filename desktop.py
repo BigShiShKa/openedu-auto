@@ -81,7 +81,9 @@ def main():
     )
 
     def closing():
-        if service.lock.locked() and service.progress.get("index"):
+        if service.lock.locked() and (
+            service.progress.get("index") or service.progress.get("publishing_views")
+        ):
             bridge.control("stop")
             return False
         return True

@@ -29,6 +29,7 @@ from src.automation.polyvsp_test_runner import (
     load_wrappers,
     parse_test_url,
 )
+from src.desktop.course_view import build_view_plan, publish_view_plan
 from src.desktop.progress import restore_progress, update_test
 from src.openedu.auth import cookiejar_to_dict, dict_to_cookiejar
 from src.openedu.ids import CourseID
@@ -186,6 +187,7 @@ class Service:
         self._draft_pending = False
         self._draft_problem = None
         self._draft_stats = None
+        self._view_plan = None
         self.answer = None
         self.cancelled = False
         self.paused = False
@@ -224,6 +226,7 @@ class Service:
         )
         restore_progress(state)
         self.app, self.user, self.profile, self.state = app, user, profile, state
+        self._view_plan = None
         self._save()
         (self.root / "signed-out").touch()
 
@@ -241,6 +244,7 @@ class Service:
     def _clear(self):
         self.user = ""
         self.state = {}
+        self._view_plan = None
         if self.app:
             self.app._api.session.close()
         self.app = None
@@ -514,6 +518,26 @@ class Service:
         if action == "scores" and c:
             self._scores(c)
             return c["id"]
+        if action == "view_plan" and c:
+            self._view_plan = None
+            cid = CourseID.parse(c["id"])
+            sections, unavailable = build_view_plan(self.app, cid, self._checkpoint)
+            self._view_plan = (cid, sections)
+            return {"sections": [section.summary() for section in sections], "unavailable": unavailable}
+        if action == "view_publish" and c:
+            if config.config.get("restrict-actions"):
+                raise Notice("Отправка отметок отключена в конфигурации OpenEdu Auto.")
+            plan = self._view_plan
+            indices = p.get("sections")
+            if not plan or str(plan[0]) != c["id"] or not isinstance(indices, list) or not indices:
+                raise Notice("Выберите разделы из списка материалов курса.")
+            cid, sections = plan
+            if any(type(i) is not int or not 0 <= i < len(sections) for i in indices):
+                raise Notice("Некорректный выбор разделов.")
+            self._view_plan = None
+            selected = [sections[i] for i in sorted(set(indices))]
+            self.progress["publishing_views"] = True
+            return publish_view_plan(self.app, cid, selected, self._checkpoint)
         if action in ("open_trainer", "open_test") and c:
             url = selected_urls(c["id"], [p["url"]])[0]
             if not any(
@@ -730,7 +754,9 @@ class Bridge:
             s._save()
         except Interrupted:
             result["error"] = (
-                "Задача остановлена. Уже отправленные ответы сохранены в OpenEdu."
+                "Поиск материалов остановлен."
+                if action == "view_plan"
+                else "Задача остановлена. Уже отправленные ответы сохранены в OpenEdu."
             )
         except (Unauthorized, ReloginReceived, AssertionError):
             s._clear()

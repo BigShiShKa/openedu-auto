@@ -808,6 +808,81 @@
       if (idx < 0) go(0);
       else openCourse(idx);
     }
+    async function viewTask(action, params, title) {
+      v.innerHTML = `<h1>${title}</h1><p id="step" role="status">Подключаемся к OpenEdu…</p>
+        <progress></progress><div class="gap"><button id="stopViewing">Остановить</button></div>`;
+      $('stopViewing').onclick = () => {
+        $('stopViewing').disabled = true;
+        api.control('stop');
+      };
+      const interval = setInterval(async () => {
+        const progress = await api.poll();
+        if ($('step') && progress.step) {
+          $('step').textContent = progress.cancelled ? 'Останавливаем…' : progress.step;
+        }
+      }, 500);
+      try {
+        return (await call(action, params))?.value;
+      } finally {
+        clearInterval(interval);
+      }
+    }
+    async function planViewing() {
+      if (busy) return;
+      const plan = await viewTask('view_plan', {id: current.id}, 'Ищем страницы курса');
+      if (!current) return;
+      if (!plan) { openCourse(); return; }
+      const selectable = plan.sections.some(section => section.pending);
+      v.innerHTML = `<button class="quiet" onclick="openCourse()">← К курсу</button>
+        <h1 class="gap">Просмотр материалов</h1>
+        <p>Выберите разделы. OpenEdu получит отметки просмотра материалов на выбранных страницах,
+          в том числе на страницах с тестами.</p>
+        ${plan.unavailable ? '<small>Недоступных или ограниченных подразделов · ' + plan.unavailable + '</small>' : ''}
+        <div class="panel gap" id="viewSections">
+        ${plan.sections.map((section, i) => `<label class="row"><input type="checkbox" value="${i}" ${section.pending ? '' : 'disabled'}>
+          <span>${esc(section.title)}<small>Завершено в OpenEdu · ${section.completed}</small></span>
+          <small>${section.pending ? 'Проверить страниц · ' + section.pending : 'Новых страниц нет'}</small></label>`).join('')}
+        </div>
+        <div class="bar"><button id="pickAllViewing" ${selectable ? '' : 'disabled'}>Выбрать все</button>
+        <span class="spacer" id="viewSelection"></span><button class="primary" id="publishViewing" disabled>Отметить просмотр</button></div>`;
+      const boxes = [...$('viewSections').querySelectorAll('input:enabled')];
+      function updateSelection() {
+        const count = boxes.filter(box => box.checked)
+          .reduce((sum, box) => sum + plan.sections[Number(box.value)].pending, 0);
+        $('viewSelection').textContent = 'Выбрано страниц · ' + count;
+        $('publishViewing').disabled = !count;
+      }
+      $('viewSections').onchange = updateSelection;
+      $('pickAllViewing').onclick = () => {
+        const pick = boxes.some(box => !box.checked);
+        boxes.forEach(box => box.checked = pick);
+        updateSelection();
+      };
+      $('publishViewing').onclick = () => publishViewing(boxes.filter(box => box.checked).map(box => Number(box.value)));
+      updateSelection();
+    }
+    async function publishViewing(sections) {
+      const result = await viewTask('view_publish', {id: current.id, sections}, 'Отмечаем просмотр');
+      if (!current) return;
+      if (!result) { openCourse(); return; }
+      const statuses = {
+        confirmed: 'Просмотр подтверждён', already: 'Уже завершено в OpenEdu',
+        accepted: 'Отметка принята · страница ещё не завершена',
+        unconfirmed: 'Не удалось подтвердить отметку', unavailable: 'Страница недоступна',
+        no_materials: 'Нет материалов для отметки',
+      };
+      const summary = Object.entries(statuses).map(([key, label]) => {
+        const count = result.rows.filter(row => row.status === key).length;
+        return count ? `<li>${label} · ${count}</li>` : '';
+      }).join('');
+      v.innerHTML = `<button class="quiet" onclick="openCourse()">← К курсу</button>
+        <h1 class="gap">${result.stopped ? 'Просмотр остановлен' : 'Результаты просмотра'}</h1>
+        <p>Обработано страниц · ${result.rows.length} из ${result.total}</p><ul>${summary}</ul>
+        <details class="panel"><summary class="item">Подробности</summary>
+          ${result.rows.map(row => `<div class="item"><strong>${esc(row.title)}</strong>
+            <small>${esc(row.section)} · ${statuses[row.status]}</small></div>`).join('')}
+        </details>`;
+    }
     function testStatus(t) {
       const p=t.progress;
       const count=p?.total ? p.correct+'/'+p.total+' верно' : '';
@@ -849,7 +924,7 @@
       }
       $('crumb').textContent = 'Курсы　/　' + current.name;
       v.innerHTML = `<div class="row"><button class="quiet" onclick="go(0)">← Все курсы</button><button class="quiet" onclick="removeCourse()">Убрать из списка</button></div>
-<h1 class="gap">${esc(current.name)}</h1><div class="row"><small>Тестов · ${current.tests.filter(t=>!t.trainer).length}　Тренажёров · ${current.tests.filter(t=>t.trainer).length}　Недоступных разделов · ${current.skipped}</small><div><button title="Прочитать баллы всех тестов без отправки ответов" onclick="scan(false,null,true)">Сверить баллы</button> <button onclick="scan(false,'https://apps.openedu.ru/learning/course/course-v1:${current.id}')">Обновить</button> <button onclick="add(true)">＋ Добавить задание</button></div></div>
+<h1 class="gap">${esc(current.name)}</h1><div class="row"><small>Тестов · ${current.tests.filter(t=>!t.trainer).length}　Тренажёров · ${current.tests.filter(t=>t.trainer).length}　Недоступных разделов · ${current.skipped}</small><div><button onclick="planViewing()">Просмотр материалов</button> <button title="Прочитать баллы всех тестов без отправки ответов" onclick="scan(false,null,true)">Сверить баллы</button> <button onclick="scan(false,'https://apps.openedu.ru/learning/course/course-v1:${current.id}')">Обновить</button> <button onclick="add(true)">＋ Добавить задание</button></div></div>
 ${courseIssues()}
 <div class="row gap"><label><input id="all" type="checkbox" onchange="bulk(this.checked)">Выбрать доступные тесты</label><select id="flt" onchange="filter=+this.value;renderTests()"><option value="0">Все задания</option><option value="4">С проблемами</option><option value="3">Тренажёры</option><option value="1">Без полного балла</option><option value="2">Выбранные</option></select></div>
 <div id="list" class="panel"></div><div class="bar"><strong id="sel"></strong><span class="spacer"></span><button class="quiet" onclick="chosen.clear();renderTests()">Снять выбор</button><button id="next" class="primary" onclick="setup()">Настроить задачу　→</button></div>`;

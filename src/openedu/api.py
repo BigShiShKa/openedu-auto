@@ -75,39 +75,39 @@ class OpenEduAPI:
         return json_result
 
     @ensure_login
-    def publish_completion(self, course_id: CourseID, html_block_id: BlockID):
+    def publish_completion(self, course_id: CourseID, html_block_id: BlockID, *, use_cache: bool = True) -> bool:
+        if use_cache and html_block_id in self.api_storage.solved:
+            return True
+        if config.config.get('restrict-actions'):
+            return False
         url = (f"https://courses.openedu.ru/courses/course-v1:{course_id}"
-               f"/xblock/{html_block_id}"
-               f"/handler/publish_completion")
-
-        if html_block_id not in self.api_storage.solved:
-            logging.debug(f"[COMPLETE] {url}")
-
-            referer = f"https://courses.openedu.ru/xblock/{html_block_id}?show_title=0&show_bookmark_button=0&recheck_access=1&view=student_view"
-            csrf = self.session.cookies.get('csrftoken', domain='courses.openedu.ru')
-            if csrf is None:
-                raise Exception("csrf not found")
-            hdrs = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/113.0",
-                'X-CSRFToken': csrf,
-                "Referer": referer
-            }
-            if not config.config.get('restrict-actions'):
-                logging.debug("[POST] publish completion")
-                r = self.session.post(url, headers=hdrs, json={"completion": 1})
-                try:
-                    data = r.json()
-                except JSONDecodeError as e:
-                    logging.error(f"Could not decode JSON for publish completion response: {e}")
-                    return  # remains not marked as complete
-
-                if 'error' in data or (data['result'] != 'ok'):
-                    logging.error(f"Completion was not okay: {data}")
-                if r.status_code == 200:
-                    logging.debug("Completion successful")
-                else:
-                    logging.error(f"Completion error: {r}")
+               f"/xblock/{html_block_id}/handler/publish_completion")
+        referer = (f"https://courses.openedu.ru/xblock/{html_block_id}"
+                   "?show_title=0&show_bookmark_button=0&recheck_access=1&view=student_view")
+        csrf = self.session.cookies.get('csrftoken', domain='courses.openedu.ru')
+        if csrf is None:
+            raise Unauthorized("CSRF token unavailable for completion")
+        headers = {
+            'User-Agent': "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/113.0",
+            'X-CSRFToken': csrf,
+            'Referer': referer,
+        }
+        response = self.session.post(
+            url, headers=headers,
+            json={"completion": 1}, timeout=20, allow_redirects=False,
+        )
+        if response.status_code == 401:
+            raise Unauthorized("OpenEdu refused the completion session")
+        if response.status_code != 200:
+            return False
+        try:
+            data = response.json()
+        except JSONDecodeError:
+            return False
+        if not isinstance(data, dict) or data.get('error') or data.get('result') != 'ok':
+            return False
         self.api_storage.mark_block_as_completed(html_block_id)
+        return True
 
     @ensure_login
     def problem_check(self, course_id: CourseID, blk: ProblemBlockID, answers: dict[str, str | list[str]], *,
