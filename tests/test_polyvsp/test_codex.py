@@ -174,6 +174,36 @@ def test_database_before_batch_and_subset_cache(codex_env, monkeypatch):
         assert len(events) == 4
 
 
+@responses.activate
+def test_codex_receives_case_from_adjacent_html_and_stops_at_problem(codex_env):
+    case = (
+        '<div class="vert"><div class="xblock" data-block-type="html">'
+        '<p>Решите ситуационную задачу.</p><p>Заказчик не согласовал цель встречи.</p>'
+        '</div></div>'
+    )
+    case_tail = (
+        '<div class="vert"><div class="xblock" data-block-type="html">'
+        '<p>Результаты остались невостребованными.</p></div></div>'
+    )
+    body = 'Какие ошибки были допущены?'
+    first = f'<div class="vert">{wrapper(choice_html(body))}</div>'
+    second = f'<div class="vert">{wrapper(choice_html(body, block="bbb"), "bbb")}</div>'
+    register_page(case + case_tail + first + second)
+    solver = build_polyvsp_solver(data([('Unrelated', 'A')]))
+    events = []
+    with patch('subprocess.run', side_effect=fake_cli(
+        [response(['B']), dict(response([], status='unresolved'), id=1)], events
+    )):
+        report = PolyVSPTestRunner(app_for_test(), solver).run(URL)
+    assert report.attempts == 0 and solver.stats.llm_calls == 1
+    assert [p.status for p in report.problems] == ['preview', 'unresolved']
+    first_text, second_text = [p.questions[0].text for p in report.problems]
+    assert 'Заказчик не согласовал цель' in first_text
+    assert 'Результаты остались невостребованными' in first_text
+    assert second_text == body
+    assert first_text.replace('\n', r'\n') in events[0][1]['input']
+
+
 def test_ocr_rechecks_source_with_explicit_labels(codex_env):
     image = codex_env / 'exam.png'
     image.write_bytes(b'fake')

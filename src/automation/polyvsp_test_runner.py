@@ -130,9 +130,43 @@ def _header_question_text(inner: BeautifulSoup) -> str:
     if header is None:
         return ''
     text = plain_text(str(header))
-    if re.fullmatch(r'(?:вопрос|задание|задача|question|problem)(?:\s*(?:№|#)?\s*\d+)?[.:\s]*', text, flags=re.IGNORECASE):
+    if re.fullmatch(
+        r'(?:(?:вопрос|задание|задача|question|problem)(?:\s*(?:№|#)?\s*\d+)?|контроль\s+пз)[.:\s]*',
+        text, flags=re.IGNORECASE,
+    ):
         return ''
     return text
+
+
+_CHOICE_INSTRUCTION = re.compile(
+    r'\(?\s*(?:возможен множественный ответ|'
+    r'(?:выберите\s+)?(?:несколько|один|одно|одну|все)\s+'
+    r'(?:правильн\w+\s+|верн\w+\s+|подходящ\w+\s+)?'
+    r'(?:вариант\w*(?:\s+ответа)?|ответ\w*|утверждени\w*))\s*\)?[.!:]*',
+    re.IGNORECASE,
+)
+
+
+def _preceding_case_text(wrapper: Tag) -> str:
+    """Find a case printed in HTML blocks directly before this problem."""
+    slot = wrapper.find_parent('div', class_='vert')
+    if slot is None:
+        return ''
+    context = []
+    for sibling in slot.find_previous_siblings():
+        if not isinstance(sibling, Tag) or 'vert' not in sibling.get('class', []):
+            break
+        blocks = sibling.find_all('div', class_='xblock', recursive=False)
+        if len(blocks) != 1 or blocks[0].get('data-block-type') != 'html':
+            break
+        text = plain_text(str(blocks[0]))
+        if not text:
+            continue
+        context.append(text)
+        if re.search(r'\bситуационн\w*\s+задач\w*|\b(?:описание|условие)\s+(?:кейса|ситуации)\b|^кейс\b',
+                     text, flags=re.IGNORECASE | re.MULTILINE):
+            return '\n\n'.join(reversed(context))
+    return ''
 
 
 def _validated_field(question: Question, composed: tuple[str, str | list[str]], block: ProblemBlockID) -> tuple[str, str | list[str]]:
@@ -316,9 +350,12 @@ class PolyVSPTestRunner:
                 question = questions[0]
                 header = _header_question_text(inner)
                 body = question.text.strip()
-                if isinstance(question, ChoiceQuestion) and re.fullmatch(
-                        r'\(?\s*(?:несколько|один)\s+вариант(?:ов)?\s+ответа\s*\)?[.:]?', body, re.IGNORECASE):
-                    body = ''
+                if isinstance(question, ChoiceQuestion):
+                    body = '\n'.join(
+                        line for line in body.splitlines() if not _CHOICE_INSTRUCTION.fullmatch(
+                            ' '.join(line.split())
+                        )
+                    ).strip()
                 if isinstance(question, FillQuestion):
                     # Only strip standalone format examples, never the numbered items.
                     body = '\n'.join(line for line in body.splitlines() if not re.fullmatch(
@@ -329,7 +366,11 @@ class PolyVSPTestRunner:
                         previous = inner.find('input', id=question.id)
                         if isinstance(previous, Tag):
                             result.rejected_fill = str(previous.get('value', '')).strip()
-                questions[0] = question.model_copy(update={'text': body or header})
+                text = body or header
+                context = _preceding_case_text(wrapper) if text else ''
+                if context:
+                    text = f'{text}\n\n{context}'
+                questions[0] = question.model_copy(update={'text': text})
             if any(not isinstance(q, (ChoiceQuestion, SelectQuestion, FillQuestion, AbstractMatchQuestion)) for q in questions):
                 result.reason = 'Неподдерживаемый тип вопроса.'
                 return result

@@ -287,6 +287,21 @@ def test_header_only_question_can_submit_its_resolved_answer():
 
 
 @responses.activate
+@pytest.mark.parametrize("instruction", [
+    "Возможен множественный ответ",
+    "(ВЫБЕРИТЕ НЕСКОЛЬКО ПРАВИЛЬНЫХ ОТВЕТОВ)",
+])
+def test_choice_instructions_do_not_hide_the_question_header(instruction):
+    content = '<h3 class="problem-header">Что делают на этапе закрытия?</h3>'
+    register_page(wrapper(content + choice_html(instruction, multiple=True)))
+    solver = PolyVSPSolver(data([("Что делают на этапе закрытия?", "A")]))
+    report = PolyVSPTestRunner(app_for_test(), solver).run(URL)
+    assert report.problems[0].answers == {"input_abc_1_1[]": ["choice_1"]}
+    assert report.problems[0].questions[0].text == "Что делают на этапе закрытия?"
+    assert posts() == []
+
+
+@responses.activate
 def test_generic_header_is_not_a_substitute_for_missing_question_text():
     content = '<h3 class="problem-header">Вопрос 1</h3>' + choice_html(text='').replace('<p></p>', '')
     register_page(wrapper(content))
